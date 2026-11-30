@@ -56,6 +56,14 @@ CWCM 页的所有收发都走本机 **BMCLI Web**（`127.0.0.1:8080`，Vite 已�
 XL2 到货后要先绑定 LIN 口（`bmcli bench init --network=cwcm-lin --channel=<SN/port>`），
 再从页面「连接」。用 `file://` 打开时连不上（相对 `/api` 没有宿主）。
 
+## 当前进度（2026-11-30）
+
+- 六个页面前端均已完成：CWCM / WCCM-BT 已删除模拟、改走真实链路；SWS / SWM / WDCM 已接 BMCLI 原始 CAN 帧与每页 DBC 导入，信号解码与点亮待做。
+- 树莓派台架机（CM4 / Bookworm / aarch64）已就绪：仓库在 `/home/jlr/Rig`，Node 18 + `npm ci` + `npm run build` 通过，`dist/` 约 4.6 MB。
+- BMCLI 1.6.9（arm64）已装在 Pi 上（用户级 + udev 规则），Web 服务跑在 `127.0.0.1:8080`；当前 0 个通道，等 XL2 到货后绑定。
+- 桌面与 Pi 之间用蓝牙 PAN + SSH 密钥直连，只走链路本地地址，不改企业网默认路由；访问 BMCLI Web 时用 SSH 本地转发 8080。
+- 待办：XL2 绑口与真机联调、默认 DBC/LDF、SWS/SWM/WDCM 点亮（Stage 2）、kiosk 启动脚本的 `dist` 路径对齐。
+
 ## 文档
 
 - [AGENTS.md](./AGENTS.md) — 面向接手开发者 / AI 的完整开发说明（架构、约定、踩坑、验证方法）
