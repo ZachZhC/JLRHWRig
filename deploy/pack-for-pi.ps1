@@ -2,9 +2,11 @@
 # Usage: powershell -ExecutionPolicy Bypass -File .\deploy\pack-for-pi.ps1
 # Output: window-bench-hmi-pi.zip  with structure:
 #         window-bench-hmi/
-#         +-- dist/           (built assets, served by python http.server)
-#         +-- kiosk.sh        (HTTP server + fullscreen Chromium watchdog)
+#         +-- dist/           (built assets, served by BMCLI Web --web-root)
+#         +-- kiosk.sh        (BMCLI Web + fullscreen Chromium watchdog)
 #         +-- setup-pi.sh     (one-shot installer on Raspberry Pi)
+#         +-- rig-bt-nap.sh   (Bluetooth NAP boot helper)
+#         +-- rig-bt-nap.service (systemd unit for the helper)
 
 $ErrorActionPreference = "Stop"
 $ProjectRoot = Split-Path $PSScriptRoot -Parent
@@ -27,11 +29,13 @@ $InnerDir = Join-Path $StageDir "window-bench-hmi"
 New-Item -ItemType Directory -Force -Path $InnerDir | Out-Null
 
 Copy-Item -Path $DistDir -Destination $InnerDir -Recurse -Force
-Copy-Item -Path (Join-Path $DeployDir "kiosk.sh")    -Destination $InnerDir -Force
-Copy-Item -Path (Join-Path $DeployDir "setup-pi.sh") -Destination $InnerDir -Force
+Copy-Item -Path (Join-Path $DeployDir "kiosk.sh")          -Destination $InnerDir -Force
+Copy-Item -Path (Join-Path $DeployDir "setup-pi.sh")       -Destination $InnerDir -Force
+Copy-Item -Path (Join-Path $DeployDir "rig-bt-nap.sh")     -Destination $InnerDir -Force
+Copy-Item -Path (Join-Path $DeployDir "rig-bt-nap.service") -Destination $InnerDir -Force
 
 # 工作区若是 CRLF（Windows autocrlf），zip 里的 .sh 到 Pi 上会报 $'\r': command not found，这里强制转 LF
-foreach ($name in @("kiosk.sh", "setup-pi.sh")) {
+foreach ($name in @("kiosk.sh", "setup-pi.sh", "rig-bt-nap.sh", "rig-bt-nap.service")) {
   $path = Join-Path $InnerDir $name
   $text = [IO.File]::ReadAllText($path) -replace "`r`n", "`n"
   [IO.File]::WriteAllText($path, $text, (New-Object System.Text.UTF8Encoding($false)))

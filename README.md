@@ -62,7 +62,8 @@ XL2 到货后要先绑定 LIN 口（`bmcli bench init --network=cwcm-lin --chann
 - 树莓派台架机（CM4 / Bookworm / aarch64）已就绪：仓库在 `/home/jlr/Rig`，Node 18 + `npm ci` + `npm run build` 通过，`dist/` 约 4.6 MB。
 - BMCLI 1.6.9（arm64）已装在 Pi 上（用户级 + udev 规则），Web 服务跑在 `127.0.0.1:8080`；当前 0 个通道，等 XL2 到货后绑定。
 - 桌面与 Pi 之间用蓝牙 PAN + SSH 密钥直连，只走链路本地地址，不改企业网默认路由；访问 BMCLI Web 时用 SSH 本地转发 8080。
-- 待办：XL2 绑口与真机联调、默认 DBC/LDF、SWS/SWM/WDCM 点亮（Stage 2）、kiosk 启动脚本的 `dist` 路径对齐。
+- `deploy/kiosk.sh` 已把 HMI 与 BMCLI Web 合并：BMCLI Web 用 `--web-root` 在 8080 托管 `dist/`，HMI 与 `/api` 同源；找不到 BMCLI 才退回 8081 静态服务。BT-NAP 由 `rig-bt-nap.service` 开机自启（`setup-pi.sh` 自动安装）。
+- 待办：XL2 绑口与真机联调、默认 DBC/LDF、SWS/SWM/WDCM 点亮（Stage 2）、kiosk 自身做成开机自启并重启整机验证。
 
 ## 文档
 

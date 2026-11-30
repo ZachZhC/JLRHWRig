@@ -1,20 +1,65 @@
 #!/bin/bash
-# HMI 看门狗：本地起 HTTP 服务 + 全屏打开 HMI；崩溃或被杀后 2 秒自动重启
-# 用法：直接运行 ./kiosk.sh 即可，脚本会自动定位同目录下的 dist/
-# 依赖：python3, chromium（或 chromium-browser）
+# HMI 看门狗：优先用 BMCLI Web 同源托管 dist（HMI + /api），再全屏打开 Chromium；
+# 浏览器崩溃或被杀后 2 秒自动重启。
+# 用法：直接运行 ./kiosk.sh
+# 依赖：bmcli（推荐）、python3（兜底静态服务）、chromium
 
 set -e
 
-# --- 自动定位脚本所在目录 + dist ---
+# --- 自动定位 dist：兼容“仓库根目录构建”和“打包后 dist 与脚本同级” ---
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-SERVER_DIR="${SCRIPT_DIR}/dist"
-PORT=8080
-APP_URL="http://127.0.0.1:${PORT}/"
-
-if [ ! -d "$SERVER_DIR" ]; then
-  echo "[kiosk] 未找到 dist 目录（期望位置：$SERVER_DIR）" >&2
-  echo "[kiosk] 请确认项目已正确构建，dist/ 与 kiosk.sh 同级放置" >&2
+if [ -d "${SCRIPT_DIR}/dist" ]; then
+  DIST_DIR="${SCRIPT_DIR}/dist"
+elif [ -d "${SCRIPT_DIR}/../dist" ]; then
+  DIST_DIR="$(cd "${SCRIPT_DIR}/../dist" && pwd)"
+else
+  echo "[kiosk] 未找到 dist 目录（检查过 ${SCRIPT_DIR}/dist 和 ${SCRIPT_DIR}/../dist）" >&2
   exit 1
+fi
+
+PORT=8080
+FALLBACK_PORT=8081
+BMCLI_BIN="${HOME}/.local/bin/bmcli"
+APP_URL="http://127.0.0.1:${PORT}/"
+USE_BMCLI=0
+
+# --- 首选：BMCLI Web 同时托管 HMI 静态文件和 /api，避免 8080 端口冲突 ---
+if [ -x "$BMCLI_BIN" ]; then
+  HMI_OK=0
+  if curl -fsS --max-time 2 "http://127.0.0.1:${PORT}/api/v1/health" >/dev/null 2>&1 \
+     && curl -fsS --max-time 2 "http://127.0.0.1:${PORT}/" 2>/dev/null | grep -q 'id="root"'; then
+    HMI_OK=1
+  fi
+
+  if [ "$HMI_OK" -ne 1 ]; then
+    echo "[kiosk] 启动 BMCLI Web，托管 ${DIST_DIR}"
+    "$BMCLI_BIN" web stop >/dev/null 2>&1 || true
+    sleep 1
+    nohup "$BMCLI_BIN" web start \
+      --listen="127.0.0.1:${PORT}" \
+      --web-root="$DIST_DIR" \
+      >>"${HOME}/bmcli-web.log" 2>&1 &
+    for _ in $(seq 1 40); do
+      if curl -fsS --max-time 1 "http://127.0.0.1:${PORT}/api/v1/health" >/dev/null 2>&1 \
+         && curl -fsS --max-time 1 "http://127.0.0.1:${PORT}/" 2>/dev/null | grep -q 'id="root"'; then
+        HMI_OK=1
+        break
+      fi
+      sleep 0.5
+    done
+  fi
+
+  if [ "$HMI_OK" -eq 1 ]; then
+    USE_BMCLI=1
+  else
+    echo "[kiosk] BMCLI Web 启动失败，改用 python 静态服务（CWCM/CAN 页面不可用）" >&2
+  fi
+else
+  echo "[kiosk] 未找到 ${BMCLI_BIN}，改用 python 静态服务（CWCM/CAN 页面不可用）" >&2
+fi
+
+if [ "$USE_BMCLI" -ne 1 ]; then
+  APP_URL="http://127.0.0.1:${FALLBACK_PORT}/"
 fi
 
 # --- 挑选可用的 Chromium（新版 OS 叫 chromium，旧版叫 chromium-browser）---
@@ -23,8 +68,9 @@ if [ -z "$BROWSER" ]; then
   echo "[kiosk] 未找到 Chromium，请先运行 setup-pi.sh 安装" >&2
   exit 1
 fi
+
 echo "[kiosk] 浏览器: $BROWSER"
-echo "[kiosk] 页面目录: $SERVER_DIR"
+echo "[kiosk] 页面目录: $DIST_DIR"
 echo "[kiosk] 访问地址: $APP_URL"
 
 # --- X11 会话下关闭屏幕休眠 ---
@@ -32,10 +78,11 @@ command -v xset >/dev/null 2>&1 && xset s off -dpms 2>/dev/null || true
 
 # --- 主循环：HTTP 服务 + 浏览器全屏，退出 2s 后重启 ---
 while true; do
-  # 页面通过本地 HTTP 提供（ES 模块不能用 file:// 直接打开，会有跨域限制）
-  if ! pgrep -f "http.server ${PORT}" >/dev/null 2>&1; then
-    nohup python3 -m http.server "$PORT" --directory "$SERVER_DIR" >/dev/null 2>&1 &
-    sleep 1
+  if [ "$USE_BMCLI" -ne 1 ]; then
+    if ! pgrep -f "http.server ${FALLBACK_PORT}" >/dev/null 2>&1; then
+      nohup python3 -m http.server "$FALLBACK_PORT" --directory "$DIST_DIR" >/dev/null 2>&1 &
+      sleep 1
+    fi
   fi
 
   "$BROWSER" \

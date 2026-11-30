@@ -2,9 +2,11 @@
 # 树莓派一次性安装脚本：在树莓派上运行  bash setup-pi.sh
 #
 # 作用：
-#   1. 安装 Chromium、python3（http.server 依赖）
-#   2. 关闭屏幕休眠
-#   3. 立即启动 HMI
+#   1. 安装 Chromium、python3（BMCLI 不可用时的静态兜底）
+#   2. 配置串口权限
+#   3. 关闭屏幕休眠
+#   4. 安装 BT-NAP 开机自启
+#   5. 立即启动 HMI（kiosk.sh 会拉起 BMCLI Web 并托管 dist）
 #
 # 前提：已将整个 window-bench-hmi 目录（含 dist/ 和脚本）放到树莓派某处
 #       脚本会自动识别自身所在目录，不需要硬编码路径
@@ -31,7 +33,7 @@ echo "========================================"
 NEED_RELOGIN=0
 
 # 1. 安装 Chromium 与 python3
-echo "[1/4] 检查依赖 ..."
+echo "[1/5] 检查依赖 ..."
 if ! command -v chromium-browser >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1; then
   echo "  安装 Chromium ..."
   sudo apt-get update -qq && sudo apt-get install -y -qq chromium-browser 2>/dev/null \
@@ -45,7 +47,7 @@ echo "  依赖 OK"
 
 # 2. 串口权限：WCCM 的 /dev/ttyACM* 只有 dialout 组可读写，
 #    不在组里时浏览器点「连接」根本列不出串口（不是代码问题）
-echo "[2/4] 检查串口权限 ..."
+echo "[2/5] 检查串口权限 ..."
 if id -nG "$USER" | tr ' ' '\n' | grep -qx dialout; then
   echo "  $USER 已在 dialout 组"
 else
@@ -56,15 +58,29 @@ else
 fi
 
 # 3. 关闭屏幕休眠
-echo "[3/4] 关闭屏幕休眠 ..."
+echo "[3/5] 关闭屏幕休眠 ..."
 if command -v raspi-config >/dev/null 2>&1; then
   sudo raspi-config nonint do_blanking 1 2>/dev/null || true
 fi
 command -v xset >/dev/null 2>&1 && xset s off -dpms 2>/dev/null || true
 echo "  已关闭"
 
-# 4. 赋权 + 杀掉旧实例 + 立即启动
-echo "[4/4] 启动 HMI ..."
+# 4. BT-NAP 开机自启：NetworkManager 的 autoconnect 可能早于 bluetoothd 就绪
+echo "[4/5] 配置 BT-NAP 开机自启 ..."
+if [ -f "${HMI_DIR}/rig-bt-nap.sh" ] && [ -f "${HMI_DIR}/rig-bt-nap.service" ] \
+   && command -v nmcli >/dev/null 2>&1 \
+   && nmcli -t -f NAME connection show | grep -qx 'bt-nap'; then
+  sudo install -m 0755 "${HMI_DIR}/rig-bt-nap.sh" /usr/local/sbin/rig-bt-nap.sh
+  sudo install -m 0644 "${HMI_DIR}/rig-bt-nap.service" /etc/systemd/system/rig-bt-nap.service
+  sudo systemctl daemon-reload
+  sudo systemctl enable --now rig-bt-nap.service || true
+  echo "  已启用 rig-bt-nap.service"
+else
+  echo "  跳过（缺 rig-bt-nap 文件、无 nmcli，或尚未创建 bt-nap 连接）"
+fi
+
+# 5. 赋权 + 杀掉旧实例 + 立即启动
+echo "[5/5] 启动 HMI ..."
 chmod +x "$KIOSK_SH"
 [ -f "${HMI_DIR}/configure-buttons.sh" ] && chmod +x "${HMI_DIR}/configure-buttons.sh"
 pkill -f "kiosk.sh" 2>/dev/null || true

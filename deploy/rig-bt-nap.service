@@ -1,0 +1,13 @@
+[Unit]
+Description=JLR rig Bluetooth NAP
+After=bluetooth.service NetworkManager.service
+Wants=bluetooth.service NetworkManager.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=180
+ExecStart=/usr/local/sbin/rig-bt-nap.sh
+
+[Install]
+WantedBy=multi-user.target

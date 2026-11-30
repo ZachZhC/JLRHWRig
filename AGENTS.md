@@ -5,7 +5,7 @@
 > `npm ci` / `npm run build` 通过，`dist/` 约 4.6 MB；BMCLI 1.6.9（linux-aarch64）用户级安装 + udev 规则，
 > Web 在 `127.0.0.1:8080`（当前 0 通道，等 XL2）；桌面用蓝牙 PAN + SSH 密钥直连 Pi
 > （仅链路本地，不改企业网默认路由），访问 BMCLI Web 走 `-L 8080:127.0.0.1:8080`；
-> kiosk 的 `dist` 路径待对齐）
+> kiosk 改为 BMCLI Web 同源托管 `dist`；BT-NAP 用 systemd 开机自启）
 > 2026-11-27（**LIN 两页加 LDF 运行时导入**：Windows 与 CWCM 的 LIN Trace 各加
 > `Input LDF`（存 localStorage，key `hmi.ldf.v1.<page>`），CWCM 默认用随包的
 > `public/ldf/cwcm.ldf`（用户提供，17 帧 / 97 信号 / 1 条"16 个 Diag*_L15 信号未用"提示），
@@ -91,7 +91,7 @@ WCCM-BT 的串口功能也一样，台架上这两页统一走 http。
 
 **树莓派开发机现状（2026-11-30）**：Pi 是 CM4 / Debian 12 Bookworm / aarch64，仓库克隆在
 `/home/jlr/Rig`（分支 `main`）。已装 Node v18.20.4 + npm 9.2.0，`npm ci`（68 包）与
-`npm run build` 均通过，`dist/` 约 4.6 MB，`python3 -m http.server` 能正常返回页面。
+`npm run build` 均通过，`dist/` 约 4.6 MB，BMCLI Web 用 `--web-root` 能直接托管 `dist/`。
 Pi 上改完代码直接 `npm run build`，不用从 Windows 拷产物。
 
 远程接入走蓝牙 PAN：Pi 当 NAP（`169.254.44.1/16`），Windows 加入后拿链路本地地址，
@@ -110,9 +110,18 @@ BMCLI 1.6.9（linux-aarch64）已装在 Pi 的用户目录（`~/.local/share/bmc
 `127.0.0.1:8080` 运行。Windows 本机的 BMCLI Web 已停掉（没有管理员权限装 USB 驱动，
 以后统一在 Pi 上跑）。
 
-⚠️ **kiosk 的 `dist` 路径还没对齐**：`deploy/kiosk.sh` 里 `SERVER_DIR="${SCRIPT_DIR}/dist"`，
-即找 `deploy/dist`；而仓库构建产物在 `/home/jlr/Rig/dist`。上 kiosk 前要么把 `dist/`
-拷进 `deploy/`，要么把脚本改成 `"${SCRIPT_DIR}/../dist"`。
+**kiosk 与 BMCLI 已合并（2026-11-30）**：`deploy/kiosk.sh` 先确保 BMCLI Web 在
+`127.0.0.1:8080` 运行，并用 `--web-root` 托管 `dist/` —— HMI 与 `/api` 同源，
+不再另起 `python3 -m http.server`（那会和 BMCLI 抢 8080，且 `/api` 没有代理）。
+`dist` 先找脚本同级（打包布局），再找 `../dist`（仓库根目录构建）。
+找不到 BMCLI 时才退回 8081 的 python 静态服务，此时 CWCM/CAN 页不可用。
+BMCLI 已在运行但没托管 HMI 时，kiosk 会 `web stop` 后带 `--web-root` 重启一次。
+
+**BT-NAP 开机自启**：`deploy/rig-bt-nap.sh` + `rig-bt-nap.service`，
+`setup-pi.sh` 会安装到 `/usr/local/sbin` 和 `/etc/systemd/system` 并 enable。
+服务在 `bluetooth.service` / `NetworkManager.service` 之后重试 `nmcli connection up bt-nap`
+最多 120 s，然后设置 discoverable/pairable；解决 NetworkManager autoconnect 早于
+bluetoothd 就绪的问题（`bt-nap` 本身已是 `autoconnect yes`）。
 
 ⚠️ **WCCM-BT 页的"音频下行播放"只能用 `http://` 打开，不能用 `file://`。**
 非安全上下文里 `navigator.mediaDevices` 直接不存在，列不出声卡也切不了输出。
@@ -654,11 +663,11 @@ USB 输出口：下方中间 3 个 + 右下 1 个，共 4 个，**不可单独�
       （LDF 已在页面上载入：0x21–0x27 + 0x3C/0x3D，17 帧 / 97 信号，`domain/ldf.ts` 已解析出
       factor/offset/枚举，差信号解码 + 行内展开 + 信号监视表）；
       进阶可选：用 BMCLI `/messages/stream`（SSE，硬件时戳 + gap 事件）替代现在的软件时戳同步事务
-- [ ] **kiosk 启动路径对齐**：`deploy/kiosk.sh` 找的是 `deploy/dist`，仓库构建产物在
-      `/home/jlr/Rig/dist`；上 kiosk 前把 `dist/` 拷进 `deploy/`，或把 `SERVER_DIR` 改成
-      `"${SCRIPT_DIR}/../dist"`（见第 2 节）
-- [ ] **Pi 上的 BMCLI Web 开机自启**：现在靠手动 `bmcli web start --listen=127.0.0.1:8080`；
-      可改 systemd user service，或并入 kiosk 看门狗一起拉起
+- [ ] **台架整机开机自启**：kiosk 已把 BMCLI Web + HMI 合并（见第 2 节）、BT-NAP 已 systemd 自启，
+      但 `kiosk.sh` 本身仍需登录后手动跑。上真台架前给它也做一个 systemd user service（或
+      desktop autostart），并重启整机验一遍：BT-NAP 就绪 → BMCLI Web 托管 `dist` → 浏览器全屏
+- [ ] **BMCLI Web 冒烟**：kiosk 改了启动方式后，重启 Pi 确认 `curl 127.0.0.1:8080/` 返回的是
+      HMI 的 `index.html`（不是 BMCLI 自带 web），且 `/api/v1/health` 正常
 - [ ] **XL2 到货后绑定四个逻辑网**：`steering-can` / `wdcm-can` / `window-lin` / `cwcm-lin`，
       先跑 `bmcli doctor` 确认设备枚举，再 `bmcli bench init --network=... --channel=<SN/port>`；
       XL2 插 Pi 的 USB，供电不稳时用带电源的 hub
