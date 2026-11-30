@@ -63,7 +63,8 @@ XL2 到货后要先绑定 LIN 口（`bmcli bench init --network=cwcm-lin --chann
 - BMCLI 1.6.9（arm64）已装在 Pi 上（用户级 + udev 规则），Web 服务跑在 `127.0.0.1:8080`；当前 0 个通道，等 XL2 到货后绑定。
 - 桌面与 Pi 之间用蓝牙 PAN + SSH 密钥直连，只走链路本地地址，不改企业网默认路由；访问 BMCLI Web 时用 SSH 本地转发 8080。
 - `deploy/kiosk.sh` 已把 HMI 与 BMCLI Web 合并：BMCLI Web 用 `--web-root` 在 8080 托管 `dist/`，HMI 与 `/api` 同源；找不到 BMCLI 才退回 8081 静态服务。BT-NAP 由 `rig-bt-nap.service` 开机自启，HMI 由 `~/.config/autostart/rig-kiosk.desktop` 在自动登录后全屏拉起（均已验证，Chromium 需走 XWayland）。
-- 待办：XL2 绑口与真机联调、默认 DBC/LDF、SWS/SWM/WDCM 点亮（Stage 2）、一次真正的整机重启串联验证。
+- 整机重启串联已验证（2026-11-30 16:18）：开机后自动登录 → kiosk 起 BMCLI Web 托管 `dist/` → 全屏 HMI，`/api/v1/health` 正常，全程无人操作。蓝牙 PAN 重启后仍需手动加入，掉线时先把 Windows 蓝牙开关关 10 秒再开。
+- 待办：XL2 绑口与真机联调、默认 DBC/LDF、SWS/SWM/WDCM 点亮（Stage 2）。
 
 ## 文档
 

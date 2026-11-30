@@ -105,17 +105,22 @@ PAN 掉线时先看 Windows 的 Bluetooth PAN 网卡是否 `Disconnected`；重�
 （Windows 设置页常只显示音频，不显示 PAN）。连上后 `ping 169.254.44.1` 再 SSH。
 
 **掉线原因与"能不能自动"（2026-11-30 取证，别再重复试）**：掉线瞬间 Pi 内核刷
-`Bluetooth: Unexpected continuation frame` + bluetoothd 报 HFP 断开，问题在桌面那颗
-Realtek USB 蓝牙（同一颗上还连着 Bose QC35 II，且 `MSPower_DeviceEnable=True` 允许省电关它），
-不是 Pi。**Windows 对 PAN 没有自动重连**：`Disable-PnpDevice` 要管理员（标准用户被拒），
+`Bluetooth: Unexpected continuation frame` + bluetoothd 报 HFP 断开；桌面那颗
+Realtek USB 蓝牙上同时连着 Bose QC35 II（`MSPower_DeviceEnable=True` 允许省电关它）。
+**2026-11-30 整机重启后补到一条更硬的证据**：Pi 自己同时连着 Wi-Fi
+（`NewBund-Guest-FO`，`wlan0` 192.168.2.156/22）—— CM4 的 Wi-Fi 与蓝牙是同一颗芯片，
+Wi-Fi 常连时 PAN 掉得明显更勤（16:18 加入成功、几十秒就掉，之后连点几次都"无法加入"）。
+**Windows 对 PAN 没有自动重连**：`Disable-PnpDevice` 要管理员（标准用户被拒），
 `BluetoothFindFirstRadio` 在这颗 Realtek 上返回 1306、`BluetoothSetServiceState` 用不了 ——
 无管理员权限下做不到自动加入，每次开机/掉线都要手点一次。
-减损：临时断开 Bose、把蓝牙从 USB3 口挪到 USB2 口。根治是换 USB 转网口
-（RTL8153，免驱）走有线链路本地，不改企业网路由。
+掉线后先做一件事：Windows 设置里把**蓝牙开关关掉 10 秒再打开**（不需要管理员，能清掉这颗
+Realtek 的卡死状态；实测之后第二次加入就能成，日志里那段时间一条蓝牙事件都没有），
+再走 `Connect Rig (PAN)`。
 
 **2026-11-30 用户决定**：**继续用蓝牙 PAN，接受每次手动加入**（明确不买 USB 网卡、
-不找 IT 要管理员）。桌面已建快捷方式 `Connect Rig (PAN)` → `control.exe printers`，
-掉线后双击它即可直接到「设备和打印机」，省掉一层翻找。别再重复提"买网卡/找 IT"。
+不找 IT 要管理员）；**Pi 的 Wi-Fi 保留**（拉代码/更新要用），明知它和蓝牙抢芯片也不关。
+桌面已建快捷方式 `Connect Rig (PAN)` → `control.exe printers`，
+掉线后双击它即可直接到「设备和打印机」，省掉一层翻找。**别再重复提"买网卡 / 找 IT / 关 Wi-Fi"。**
 
 BMCLI 1.6.9（linux-aarch64）已装在 Pi 的用户目录（`~/.local/share/bmcli`，
 `~/.local/bin/bmcli` 是符号链接），udev 规则 `/etc/udev/rules.d/99-busmust.rules` 已装；
@@ -133,7 +138,11 @@ BMCLI 已在运行但没托管 HMI 时，kiosk 会 `web stop` 后带 `--web-root
 **kiosk 开机自启（2026-11-30 已验证）**：`setup-pi.sh` 会写
 `~/.config/autostart/rig-kiosk.desktop`（Exec 指向 kiosk.sh）；系统里 lightdm 已配
 `autologin-user=jlr`，所以开机直接进桌面并全屏拉起 HMI。验证方法：`sudo systemctl restart lightdm`
-后等 ~35 s，`pgrep -af kiosk.sh` 有进程、屏幕上是 HMI，不必整机重启。
+后等 ~35 s，`pgrep -af kiosk.sh` 有进程、屏幕上是 HMI。
+**2026-11-30 16:18 已做过真正的整机重启**：开机 6 分钟后 `rig-bt-nap` active、`btnap0`
+拿到 `169.254.44.1/16`、kiosk.sh + Chromium 自动起、`http://127.0.0.1:8080/` 返回
+`JLR Hardware Test Rig HMI`、`/api/v1/health` 正常（0 通道）、屏幕全屏 HMI —— 整条链路无人操作跑通。
+重启后 Windows 侧 PAN 仍需手点一次（见下面的掉线说明）。
 **Chromium 必须加 `--ozone-platform=x11`**：Pi OS Bookworm 的 Wayfire 上原生 Wayland
 后端会 SEGV（`status=11/SEGV`，日志只剩 `close object N: 无效的参数`）；旧的
 `--use-gl=angle --ignore-gpu-blocklist` 是 X11/BCM 时代参数，在 Bookworm 上同样会崩，已删除。
@@ -609,6 +618,8 @@ USB 输出口：下方中间 3 个 + 右下 1 个，共 4 个，**不可单独�
 | Pi 上 Chromium 一启动就 SEGV（日志只剩 `close object N: 无效的参数`） | Bookworm/Wayfire 上原生 Wayland 后端崩；加 `--ozone-platform=x11` 走 XWayland，且删掉 `--use-gl=angle --ignore-gpu-blocklist`（2026-11-30 实测） |
 | `grim -t jpeg` 报 `jpeg support disabled` | 这个 grim 构建没编 jpeg；先截 png 再 `convert -resize 1024x -quality 65` 转 jpg，并在本地收小图（PAN 传几百 KB 会断） |
 | PAN 在大流量（scp/截图原图）时断 | Pi 板载蓝牙与 Wi-Fi 共存 + 桌面 Realtek 叠加；小命令不受影响，传文件一律先压小 |
+| 重启后点「连接时使用 → 接入点」报 `Couldn't connect to the device` | Windows 这颗 Realtek 在首次掉线后卡死；Windows 日志里那段时间一条蓝牙事件都没有。把蓝牙开关关 10 秒再开，第二次加入通常就成（2026-11-30 实测） |
+| PAN 连上几十秒就掉、之后连不上 | Pi 同时连了 Wi-Fi（`NewBund-Guest-FO`）与蓝牙抢同一颗芯片；用户决定保留 Wi-Fi，所以接受这个频率 |
 | PowerShell 里 `python -c` 多行脚本报语法错 | `r"..."` 的前缀被吞；改成写临时 `.py` 文件再执行 |
 | 终端 `npm` 找不到 | PATH 未刷新，用 `%USERPROFILE%\.local\lib\nodejs\npm.cmd` |
 | 预览空白 | dev server 重启后 IDE 预览未重连；刷新或确认端口 5173 |
@@ -691,10 +702,6 @@ USB 输出口：下方中间 3 个 + 右下 1 个，共 4 个，**不可单独�
       （LDF 已在页面上载入：0x21–0x27 + 0x3C/0x3D，17 帧 / 97 信号，`domain/ldf.ts` 已解析出
       factor/offset/枚举，差信号解码 + 行内展开 + 信号监视表）；
       进阶可选：用 BMCLI `/messages/stream`（SSE，硬件时戳 + gap 事件）替代现在的软件时戳同步事务
-- [ ] **整机重启验证**：kiosk 自启已用 `systemctl restart lightdm` 验过（见第 2 节），BT-NAP 自启也已 enable；
-      还差一次真正的 `sudo reboot` 串起来看：自动登录 → kiosk 起 BMCLI Web 托管 `dist` → 全屏 HMI，
-      顺带确认 `curl 127.0.0.1:8080/` 返回的是 HMI 的 `index.html`、`/api/v1/health` 正常。
-      注意重启后 Windows 侧 PAN 要手点一次才能 SSH
 - [ ] **XL2 到货后绑定四个逻辑网**：`steering-can` / `wdcm-can` / `window-lin` / `cwcm-lin`，
       先跑 `bmcli doctor` 确认设备枚举，再 `bmcli bench init --network=... --channel=<SN/port>`；
       XL2 插 Pi 的 USB，供电不稳时用带电源的 hub
