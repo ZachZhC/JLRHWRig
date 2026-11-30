@@ -95,9 +95,14 @@ WCCM-BT 的串口功能也一样，台架上这两页统一走 http。
 Pi 上改完代码直接 `npm run build`，不用从 Windows 拷产物。
 
 远程接入走蓝牙 PAN：Pi 当 NAP（`169.254.44.1/16`），Windows 加入后拿链路本地地址，
-**没有 DHCP / NAT / 默认路由**，企业网出口不变。SSH 用 ed25519 密钥免密：
+**没有 DHCP / NAT / 默认路由**，企业网出口不变。SSH 端点是 `jlr@169.254.44.1:22`，
+用 ed25519 密钥免密（私钥在操作机的 `~/.ssh/jlrpi_ed25519`，**不要把私钥提交到仓库**；
+换电脑时把对应公钥追加到 Pi 的 `~/.ssh/authorized_keys`）：
 `ssh -i ~/.ssh/jlrpi_ed25519 jlr@169.254.44.1`；要访问 Pi 上的 BMCLI Web 就加
 `-L 8080:127.0.0.1:8080`，然后浏览器开 `http://127.0.0.1:8080`。
+PAN 掉线时先看 Windows 的 Bluetooth PAN 网卡是否 `Disconnected`；重连入口是
+「控制面板 → 设备和打印机 → 右键 `reTerminal` → 连接时使用 → 接入点」
+（Windows 设置页常只显示音频，不显示 PAN）。连上后 `ping 169.254.44.1` 再 SSH。
 
 BMCLI 1.6.9（linux-aarch64）已装在 Pi 的用户目录（`~/.local/share/bmcli`，
 `~/.local/bin/bmcli` 是符号链接），udev 规则 `/etc/udev/rules.d/99-busmust.rules` 已装；
