@@ -130,6 +130,18 @@ BMCLI 1.6.9（linux-aarch64）已装在 Pi 的用户目录（`~/.local/share/bmc
 找不到 BMCLI 时才退回 8081 的 python 静态服务，此时 CWCM/CAN 页不可用。
 BMCLI 已在运行但没托管 HMI 时，kiosk 会 `web stop` 后带 `--web-root` 重启一次。
 
+**kiosk 开机自启（2026-11-30 已验证）**：`setup-pi.sh` 会写
+`~/.config/autostart/rig-kiosk.desktop`（Exec 指向 kiosk.sh）；系统里 lightdm 已配
+`autologin-user=jlr`，所以开机直接进桌面并全屏拉起 HMI。验证方法：`sudo systemctl restart lightdm`
+后等 ~35 s，`pgrep -af kiosk.sh` 有进程、屏幕上是 HMI，不必整机重启。
+**Chromium 必须加 `--ozone-platform=x11`**：Pi OS Bookworm 的 Wayfire 上原生 Wayland
+后端会 SEGV（`status=11/SEGV`，日志只剩 `close object N: 无效的参数`）；旧的
+`--use-gl=angle --ignore-gpu-blocklist` 是 X11/BCM 时代参数，在 Bookworm 上同样会崩，已删除。
+kiosk 也给 Chromium 固定了 `--user-data-dir=~/.cache/rig-kiosk`。
+台架屏是 **DSI-1 720×1280、transform 270**（等效 1280×720），HMI 1:1 铺满。
+远程截图用 `grim`（构建里 jpeg 支持关闭）：`grim a.png && convert a.png -resize 1024x -quality 65 a.jpg`
+再把几十 KB 的 jpg 拉下来；**别直接传几百 KB 的原图**——PAN 在大流量下会断。
+
 **BT-NAP 开机自启**：`deploy/rig-bt-nap.sh` + `rig-bt-nap.service`，
 `setup-pi.sh` 会安装到 `/usr/local/sbin` 和 `/etc/systemd/system` 并 enable。
 服务在 `bluetooth.service` / `NetworkManager.service` 之后重试 `nmcli connection up bt-nap`
@@ -594,6 +606,9 @@ USB 输出口：下方中间 3 个 + 右下 1 个，共 4 个，**不可单独�
 | 自动关窗时手动键闪亮 | 高亮用了 `moving`（含惯性），应改用 `drive` |
 | 面板样式不生效 | `.swm-*` 规则在后面覆盖了 `.cwcm-*`，需提高选择器特异性 |
 | 页面底部被裁 | 固定高度累加超过 720，`body` 不允许滚动 |
+| Pi 上 Chromium 一启动就 SEGV（日志只剩 `close object N: 无效的参数`） | Bookworm/Wayfire 上原生 Wayland 后端崩；加 `--ozone-platform=x11` 走 XWayland，且删掉 `--use-gl=angle --ignore-gpu-blocklist`（2026-11-30 实测） |
+| `grim -t jpeg` 报 `jpeg support disabled` | 这个 grim 构建没编 jpeg；先截 png 再 `convert -resize 1024x -quality 65` 转 jpg，并在本地收小图（PAN 传几百 KB 会断） |
+| PAN 在大流量（scp/截图原图）时断 | Pi 板载蓝牙与 Wi-Fi 共存 + 桌面 Realtek 叠加；小命令不受影响，传文件一律先压小 |
 | PowerShell 里 `python -c` 多行脚本报语法错 | `r"..."` 的前缀被吞；改成写临时 `.py` 文件再执行 |
 | 终端 `npm` 找不到 | PATH 未刷新，用 `%USERPROFILE%\.local\lib\nodejs\npm.cmd` |
 | 预览空白 | dev server 重启后 IDE 预览未重连；刷新或确认端口 5173 |
@@ -676,11 +691,10 @@ USB 输出口：下方中间 3 个 + 右下 1 个，共 4 个，**不可单独�
       （LDF 已在页面上载入：0x21–0x27 + 0x3C/0x3D，17 帧 / 97 信号，`domain/ldf.ts` 已解析出
       factor/offset/枚举，差信号解码 + 行内展开 + 信号监视表）；
       进阶可选：用 BMCLI `/messages/stream`（SSE，硬件时戳 + gap 事件）替代现在的软件时戳同步事务
-- [ ] **台架整机开机自启**：kiosk 已把 BMCLI Web + HMI 合并（见第 2 节）、BT-NAP 已 systemd 自启，
-      但 `kiosk.sh` 本身仍需登录后手动跑。上真台架前给它也做一个 systemd user service（或
-      desktop autostart），并重启整机验一遍：BT-NAP 就绪 → BMCLI Web 托管 `dist` → 浏览器全屏
-- [ ] **BMCLI Web 冒烟**：kiosk 改了启动方式后，重启 Pi 确认 `curl 127.0.0.1:8080/` 返回的是
-      HMI 的 `index.html`（不是 BMCLI 自带 web），且 `/api/v1/health` 正常
+- [ ] **整机重启验证**：kiosk 自启已用 `systemctl restart lightdm` 验过（见第 2 节），BT-NAP 自启也已 enable；
+      还差一次真正的 `sudo reboot` 串起来看：自动登录 → kiosk 起 BMCLI Web 托管 `dist` → 全屏 HMI，
+      顺带确认 `curl 127.0.0.1:8080/` 返回的是 HMI 的 `index.html`、`/api/v1/health` 正常。
+      注意重启后 Windows 侧 PAN 要手点一次才能 SSH
 - [ ] **XL2 到货后绑定四个逻辑网**：`steering-can` / `wdcm-can` / `window-lin` / `cwcm-lin`，
       先跑 `bmcli doctor` 确认设备枚举，再 `bmcli bench init --network=... --channel=<SN/port>`；
       XL2 插 Pi 的 USB，供电不稳时用带电源的 hub
