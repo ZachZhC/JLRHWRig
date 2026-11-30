@@ -104,6 +104,15 @@ PAN 掉线时先看 Windows 的 Bluetooth PAN 网卡是否 `Disconnected`；重�
 「控制面板 → 设备和打印机 → 右键 `reTerminal` → 连接时使用 → 接入点」
 （Windows 设置页常只显示音频，不显示 PAN）。连上后 `ping 169.254.44.1` 再 SSH。
 
+**掉线原因与"能不能自动"（2026-11-30 取证，别再重复试）**：掉线瞬间 Pi 内核刷
+`Bluetooth: Unexpected continuation frame` + bluetoothd 报 HFP 断开，问题在桌面那颗
+Realtek USB 蓝牙（同一颗上还连着 Bose QC35 II，且 `MSPower_DeviceEnable=True` 允许省电关它），
+不是 Pi。**Windows 对 PAN 没有自动重连**：`Disable-PnpDevice` 要管理员（标准用户被拒），
+`BluetoothFindFirstRadio` 在这颗 Realtek 上返回 1306、`BluetoothSetServiceState` 用不了 ——
+无管理员权限下做不到自动加入，每次开机/掉线都要手点一次。
+减损：临时断开 Bose、把蓝牙从 USB3 口挪到 USB2 口。根治是换 USB 转网口
+（RTL8153，免驱）走有线链路本地，不改企业网路由。
+
 BMCLI 1.6.9（linux-aarch64）已装在 Pi 的用户目录（`~/.local/share/bmcli`，
 `~/.local/bin/bmcli` 是符号链接），udev 规则 `/etc/udev/rules.d/99-busmust.rules` 已装；
 `bmcli doctor` 正常但当前 0 个通道（XL2 未到）。`bmcli web` 已在
