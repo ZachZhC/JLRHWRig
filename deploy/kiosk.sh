@@ -85,12 +85,15 @@ while true; do
     fi
   fi
 
+  # 树莓派 Bookworm（Wayfire）上用 Chromium 自带 Wayland 后端会 SEGV（2026-11-30 实测），
+  # 强制走 XWayland；旧的 --use-gl=angle/--ignore-gpu-blocklist 在 Bookworm 上会直接崩，不要再加回来。
   "$BROWSER" \
     --kiosk --noerrdialogs --disable-infobars \
     --disable-session-crashed-bubble --hide-crash-restore-bubble \
     --no-first-run --no-default-browser-check --password-store=basic \
     --disable-pinch --overscroll-history-navigation=0 \
-    --use-gl=angle --ignore-gpu-blocklist \
+    --ozone-platform=x11 \
+    --user-data-dir="${HOME}/.cache/rig-kiosk" \
     "$APP_URL"
   sleep 2
 done

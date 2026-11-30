@@ -79,10 +79,24 @@ else
   echo "  跳过（缺 rig-bt-nap 文件、无 nmcli，或尚未创建 bt-nap 连接）"
 fi
 
-# 5. 赋权 + 杀掉旧实例 + 立即启动
+# 5. 赋权 + 开机自启 + 杀掉旧实例 + 立即启动
 echo "[5/5] 启动 HMI ..."
 chmod +x "$KIOSK_SH"
 [ -f "${HMI_DIR}/configure-buttons.sh" ] && chmod +x "${HMI_DIR}/configure-buttons.sh"
+
+# 开机自启：XDG autostart（lightdm 已配 autologin-user，登录桌面即执行）
+mkdir -p "$HOME/.config/autostart"
+cat > "$HOME/.config/autostart/rig-kiosk.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Rig HMI Kiosk
+Comment=Fullscreen HMI on the rig display
+Exec=${KIOSK_SH}
+Terminal=false
+X-GNOME-Autostart-enabled=true
+EOF
+echo "  已安装开机自启: $HOME/.config/autostart/rig-kiosk.desktop"
+
 pkill -f "kiosk.sh" 2>/dev/null || true
 pkill -f "chromium.*127.0.0.1:8080" 2>/dev/null || true
 sleep 1
@@ -90,7 +104,7 @@ nohup "$KIOSK_SH" >/dev/null 2>&1 &
 
 echo "========================================"
 echo " 安装完成，HMI 已启动"
-echo " 重启后手动运行: $KIOSK_SH"
+echo " 重启后会自动全屏打开（无需手动运行）"
 if [ "$NEED_RELOGIN" = "1" ]; then
   echo ""
   echo " ⚠ 串口权限刚配置：注销重新登录（或 sudo reboot）后，"
