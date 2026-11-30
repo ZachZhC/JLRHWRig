@@ -113,6 +113,10 @@ Realtek USB 蓝牙（同一颗上还连着 Bose QC35 II，且 `MSPower_DeviceEna
 减损：临时断开 Bose、把蓝牙从 USB3 口挪到 USB2 口。根治是换 USB 转网口
 （RTL8153，免驱）走有线链路本地，不改企业网路由。
 
+**2026-11-30 用户决定**：**继续用蓝牙 PAN，接受每次手动加入**（明确不买 USB 网卡、
+不找 IT 要管理员）。桌面已建快捷方式 `Connect Rig (PAN)` → `control.exe printers`，
+掉线后双击它即可直接到「设备和打印机」，省掉一层翻找。别再重复提"买网卡/找 IT"。
+
 BMCLI 1.6.9（linux-aarch64）已装在 Pi 的用户目录（`~/.local/share/bmcli`，
 `~/.local/bin/bmcli` 是符号链接），udev 规则 `/etc/udev/rules.d/99-busmust.rules` 已装；
 `bmcli doctor` 正常但当前 0 个通道（XL2 未到）。`bmcli web` 已在
