@@ -219,6 +219,12 @@ class SerialLink {
         this.reader = null;
         this.port = null;
         this.set('error', '串口断开了（模块没响应或线被拔了）');
+        // 端口在浏览器侧仍是 open，不主动关掉的话下次连接会报 InvalidStateError（只能刷新页面）
+        try {
+          await port.close();
+        } catch {
+          /* 端口已经失效时关闭会抛错，忽略即可 */
+        }
       }
     }
   }

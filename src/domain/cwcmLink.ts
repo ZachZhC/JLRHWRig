@@ -177,6 +177,8 @@ class CwcmLinkStore {
   private rev = 0;
   private frameKey = 0;
   private generation = 0;
+  /** 连接请求的序号：用户在连接途中点断开时，用来作废那次仍在飞的 POST */
+  private connectGen = 0;
   private timer: number | null = null;
   private identity: WccmIdentity = createIdentity();
   private failures = 0;
@@ -203,17 +205,18 @@ class CwcmLinkStore {
     detail: string,
     tone: LinkFrame['tone'],
   ) {
+    // 新帧置顶：Trace 不自动滚动，最新一行必须始终在视野里（与 WCCM-BT 页一致）
     const frames = [
-      ...this.snapshot.frames,
       { key: ++this.frameKey, ts: Date.now(), dir, idText, name, detail, tone },
-    ];
-    if (frames.length > TRACE_MAX) frames.splice(0, frames.length - TRACE_MAX);
+      ...this.snapshot.frames,
+    ].slice(0, TRACE_MAX);
     this.notify({ frames });
   }
 
   async connect() {
     if (this.snapshot.link === 'open' || this.snapshot.link === 'connecting') return;
-    this.notify({ link: 'connecting', linkError: null });
+    const gen = ++this.connectGen;
+    this.notify({ link: 'connecting', linkError: null, running: false, sleeping: false });
     try {
       await api('/channels', {
         method: 'POST',
@@ -227,19 +230,52 @@ class CwcmLinkStore {
           checksum: 'enhanced',
         }),
       });
-      this.failures = 0;
-      this.notify({ link: 'open', linkError: null, tx: 0, rx: 0, misses: 0 });
-      this.push('SYS', '—', 'LINK', `Channel ${WCCM_CHANNEL} opened (19.2 kbps · master)`, 'info');
     } catch (error) {
+      // 连接途中已被取消：状态已经由 disconnect 收尾，不再覆盖
+      if (gen !== this.connectGen) return;
       const message = openErrorMessage(errorText(error));
       this.notify({ link: 'error', linkError: message });
       this.push('SYS', '—', 'LINK', `打开失败：${message}`, 'warn');
+      return;
     }
+    if (gen !== this.connectGen) {
+      // 用户在 POST 还在飞的时候点了断开：把刚开的通道关回去，别在 BMCLI 侧留野通道。
+      // 但如果已经有更新的连接在接管（connecting/open），绝不能误删那条通道。
+      if (this.snapshot.link !== 'idle' && this.snapshot.link !== 'error') return;
+      try {
+        await api(`/channels/${encodeURIComponent(WCCM_CHANNEL)}`, { method: 'DELETE' });
+      } catch {
+        /* 关不掉也会随 web 重启清掉，不阻塞 UI */
+      }
+      if (this.snapshot.link !== 'error') {
+        this.notify({ link: 'idle', linkError: null, running: false, sleeping: false });
+        this.push('SYS', '—', 'LINK', 'Connect cancelled — channel closed again', 'info');
+      }
+      return;
+    }
+    this.failures = 0;
+    // 重连视为新会话：零件号/序列号归零，避免换模块后还挂着上一次的读数
+    this.identity = createIdentity();
+    this.notify({
+      link: 'open',
+      linkError: null,
+      tx: 0,
+      rx: 0,
+      misses: 0,
+      partNo: '',
+      serialNo: '',
+      partComplete: false,
+      serialComplete: false,
+      errResp: false,
+    });
+    this.push('SYS', '—', 'LINK', `Channel ${WCCM_CHANNEL} opened (19.2 kbps · master)`, 'info');
   }
 
   async disconnect() {
     if (this.closing) return;
     this.closing = true;
+    // 作废还在飞的 connect（若有），它返回后会自己把通道关掉
+    this.connectGen++;
     try {
       await this.closeChannel();
     } finally {
