@@ -1,7 +1,13 @@
 # AGENTS.md — JLR 硬件测试台架 HMI 开发说明
 
 > 本文件是**写给接手的 AI / 开发者**的交接文档。请先完整读一遍再动代码。
-> 最后更新：2026-12-01（**三处稳定性修补**：CWCM LIN Trace 改**新帧置顶**（不再往下追加、不靠滚动）；
+> 最后更新：2026-12-14（**接真实 XL2**：`POST /channels` 只认物理选择器，传逻辑网名 `cwcm-lin`
+> 会回 `channel_not_found / channel is not currently enumerated`（`POST /messages` 反而会解析）；
+> CWCM 页改成先 `GET /bench` 取 `connections[].channel` 再 open / DELETE；
+> BMCLI Web 必须带 `--project=<仓库路径>`（或在仓库目录启动），否则 `/bench` 看不到绑定。
+> 台式机上 XL2（SN 21677 / UID 420E2E51E234）绑 `cwcm-lin`→CH3（`/2`）、`window-lin`→CH4（`/3`），
+> CAN 两网仍走虚拟通道；模块接插件松动会表现为整条链路全静默，重插即可）
+> 2026-12-01（**三处稳定性修补**：CWCM LIN Trace 改**新帧置顶**（不再往下追加、不靠滚动）；
 > 串口被拔/模块掉线后 `readLoop` 异常退出会主动 `port.close()`，**不用刷新页面就能重连**；
 > CWCM `connect()` 增加 `connectGen` 序号 —— 连接途中点「断开」会作废那次在飞的 POST 并把刚开的通道
 > DELETE 掉（不误删更新的连接），重连时零件号/序列号/errResp 归零）
@@ -418,6 +424,19 @@ class BenchStore {
 - **打开失败最常见的原因**：`cwcm-lin 未绑定 XL2 端口`——`target.json` 里通道还没绑 SN/port，
   等设备到了跑 `bmcli bench init --network=cwcm-lin --channel=<SN或port>`。
   原始 daemon 报错是英文 `channel is not currently enumerated`，`openErrorMessage()` 负责翻成中文。
+- **逻辑网名要页面自己解析（2026-12-14 实测）**：`POST /channels` 只认物理选择器（`SN/port`）
+  或已开通道名，传 `cwcm-lin` 直接回 `channel_not_found`；而 `POST /messages` 会解析逻辑名
+  （返回体 `details.selector_kind=network` + `resolved_channel`）。所以 `connect()` 先用
+  `GET /api/v1/bench` 取 `bench.connections[].channel`，再用物理口 open / DELETE；
+  页面 Trace 里显示 `cwcm-lin → 420E2E51E234/2`。`/bench` 不可用时退回逻辑名（旧行为）。
+  **BMCLI Web 必须带 `--project=<仓库路径>` 启动**（或从仓库目录启动），否则 `/bench` 看到的是空项目。
+- **XL2 掉枚举的识别（2026-12-14 实测）**：USB 重新枚举后 `channel enumerate` 的
+  `real_devices` 变 0，此时 LIN `master-write` 仍返回 `accepted:1 / errors:0`（异步 publish 不校验硬件），
+  `master-read` 永远超时，`GET /channels` 甚至会挂死。**判断设备在不在只能看 `real_devices`**，
+  别被写帧的 accepted 骗了。daemon 卡死时 `bmcli web stop` 会报 `Daemon IPC failed: WSA 10060`，
+  需要 force-kill daemon 后从仓库目录重启（web 的 `history_events` 会归零，属正常）。
+- **模块接插件松动**：现象是唤醒/0x26/0x27 全静默但 `real_devices` 正常、12 V 与 LIN 电平都量得到；
+  重新插拔接插件即恢复（2026-12-14 用户实测）。排障顺序：先看 `real_devices` → 再看接插件 → 最后才疑参数。
 - **master-read 的返回体已实测**（2026-11-26，对虚拟 LIN 通道跑通）：
   `{"status":"ok","result":{"channel":1,"accepted":1,"received":1,"errors":0,"data":"0000000000000000"}}`，
   帧数据在 `result.data`（无空格十六进制串）。`extractFrameData()` 已按此收窄，只读 `result.data`；
@@ -649,6 +668,7 @@ USB 输出口：下方中间 3 个 + 右下 1 个，共 4 个，**不可单独�
 | RSSI 显示成 18 亿 / 0 | 负数 int32 是 10 字节补码，`pbDecode` 只留低 32 位，取值用 `pbInt32()` |
 | `0x3016` 里的设备状态读到 0 | 模块把 `device_state` 放在**字段 5**，供应商上位机的 proto 错位到 6（读出来永远是 NULL）。别照抄他们的字段号 |
 | CWCM 点「连接」报 `cwcm-lin 未绑定 XL2 端口` | 正常，XL2 还没到或没绑口。跑 `bmcli bench init --network=cwcm-lin --channel=<SN/port>`；原始报错是英文 `channel is not currently enumerated` |
+| 已绑定却仍报「未绑定 XL2 端口」 | `POST /channels` 不解析逻辑网名（`POST /messages` 会）。页面已改成先 `GET /bench` 取物理口（2026-12-14）；另确认 BMCLI Web 是带 `--project=<仓库>` 或从仓库目录启动的，否则 `/bench` 拿不到绑定 |
 | CWCM 页在 `file://` / `npm run preview` 下连不上 | `/api` 是相对路径，`file://` 没有宿主；preview 已在 `vite.config.ts` 里配了代理（2026-11-26 补） |
 | master-read 拿不到应答数据 | 返回体在 OpenAPI 里没写 payload 字段。已实测帧数据在 `result.data`（2026-11-26），`extractFrameData()` 只读这一处 |
 | 发了 0x3C 没进休眠 | 0x3C 是**诊断帧，classic 校验和**，不是 enhanced；ID 0x3C / 数据全 0 缺一不可 |

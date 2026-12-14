@@ -183,6 +183,8 @@ class CwcmLinkStore {
   private identity: WccmIdentity = createIdentity();
   private failures = 0;
   private closing = false;
+  /** 实际打开的物理选择器：POST /channels 不解析逻辑网名，得先从 /bench 查出来 */
+  private selector = WCCM_CHANNEL;
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -217,11 +219,14 @@ class CwcmLinkStore {
     if (this.snapshot.link === 'open' || this.snapshot.link === 'connecting') return;
     const gen = ++this.connectGen;
     this.notify({ link: 'connecting', linkError: null, running: false, sleeping: false });
+    const selector = await this.resolveSelector();
+    if (gen !== this.connectGen) return;
+    this.selector = selector;
     try {
       await api('/channels', {
         method: 'POST',
         body: JSON.stringify({
-          channel: WCCM_CHANNEL,
+          channel: selector,
           mode: 'master',
           bitrate: '19200',
           pullup: '1k',
@@ -243,7 +248,7 @@ class CwcmLinkStore {
       // 但如果已经有更新的连接在接管（connecting/open），绝不能误删那条通道。
       if (this.snapshot.link !== 'idle' && this.snapshot.link !== 'error') return;
       try {
-        await api(`/channels/${encodeURIComponent(WCCM_CHANNEL)}`, { method: 'DELETE' });
+        await api(`/channels/${encodeURIComponent(selector)}`, { method: 'DELETE' });
       } catch {
         /* 关不掉也会随 web 重启清掉，不阻塞 UI */
       }
@@ -268,7 +273,30 @@ class CwcmLinkStore {
       serialComplete: false,
       errResp: false,
     });
-    this.push('SYS', '—', 'LINK', `Channel ${WCCM_CHANNEL} opened (19.2 kbps · master)`, 'info');
+    this.push('SYS', '—', 'LINK', `Channel ${this.selectorLabel()} opened (19.2 kbps · master)`, 'info');
+  }
+
+  /**
+   * 把逻辑网名换成实际打开的物理选择器。
+   * BMCLI Web 的 POST /channels 不认 `cwcm-lin` 这类逻辑网名（回 channel_not_found），
+   * 但 GET /bench 会带上 bench.local.json 里的绑定，从这里取；
+   * /bench 不可用时退回逻辑名，保持旧行为。
+   */
+  private async resolveSelector(): Promise<string> {
+    try {
+      const body = await api('/bench');
+      const conn = (body?.bench?.connections ?? []).find(
+        (item: { network?: string; channel?: string }) => item.network === WCCM_CHANNEL && item.channel,
+      );
+      return conn?.channel ?? WCCM_CHANNEL;
+    } catch {
+      return WCCM_CHANNEL;
+    }
+  }
+
+  /** Trace 里显示用：绑了物理口就带上，方便核对 */
+  private selectorLabel(): string {
+    return this.selector === WCCM_CHANNEL ? WCCM_CHANNEL : `${WCCM_CHANNEL} → ${this.selector}`;
   }
 
   async disconnect() {
@@ -301,7 +329,7 @@ class CwcmLinkStore {
       }
     }
     try {
-      await api(`/channels/${encodeURIComponent(WCCM_CHANNEL)}`, { method: 'DELETE' });
+      await api(`/channels/${encodeURIComponent(this.selector)}`, { method: 'DELETE' });
       this.notify({ link: 'idle', linkError: null, running: false, sleeping: false });
       this.push('SYS', '—', 'LINK', 'Channel closed', 'info');
     } catch (error) {
