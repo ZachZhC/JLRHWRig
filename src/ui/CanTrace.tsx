@@ -1,4 +1,4 @@
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { memo, useEffect, useRef, useSyncExternalStore } from 'react';
 import { getCanLink, type CanFrame } from '../domain/canLink';
 import { channelConfig } from '../domain/channelConfig';
 import { getDbcStore, type DbcPage } from '../domain/dbcStore';
@@ -30,7 +30,8 @@ function statusText(status: string) {
   }
 }
 
-function FrameRow({ f }: { f: CanFrame }) {
+/** 已渲染的行对象引用不变，memo 后刷新时只重渲染新帧，减少树莓派 CPU 占用 */
+const FrameRow = memo(function FrameRow({ f }: { f: CanFrame }) {
   return (
     <li className={`can-frame is-${f.dir}`} title={`${f.kind} · flags=0x${f.flags.toString(16).toUpperCase()}`}>
       <span className="can-t">{clock(f.at)}</span>
@@ -40,7 +41,7 @@ function FrameRow({ f }: { f: CanFrame }) {
       <span className="can-data">{fmtData(f.data)}</span>
     </li>
   );
-}
+});
 
 export function CanTrace({ page }: { page: DbcPage }) {
   const link = getCanLink(page);

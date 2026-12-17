@@ -76,42 +76,67 @@ function isHotspotActive(id: string, s: SWMSnapshot): boolean {
   }
 }
 
+function sameSwmSnapshot(a: SWMSnapshot, b: SWMSnapshot): boolean {
+  return (
+    a.reported === b.reported &&
+    a.gear === b.gear &&
+    a.leverGear === b.leverGear &&
+    a.turn === b.turn &&
+    a.beam === b.beam &&
+    a.frontWiper === b.frontWiper &&
+    a.rearWiper === b.rearWiper &&
+    a.fog === b.fog
+  );
+}
+
 export function SWMTesting() {
-  const link = useSyncExternalStore(canLink.subscribe, canLink.getSnapshot);
+  // 只订阅连接状态字符串：Trace 批量刷新不会带动整页重渲染
+  const status = useSyncExternalStore(canLink.subscribe, () => canLink.getSnapshot().status);
   const dbc = useSyncExternalStore(dbcStore.subscribe, dbcStore.getSnapshot);
   const [snap, setSnap] = useState<SWMSnapshot>(EMPTY_SWM_SNAPSHOT);
   const snapRef = useRef(snap);
-  const lastSeq = useRef(0);
   const [hoverId, setHoverId] = useState<string | null>(null);
 
   useEffect(() => {
     dbcStore.init();
   }, []);
 
-  // 逐帧解码新到的 0x46；DBC 就绪后补解缓冲区里已有帧
+  // 断开/重连中清空面板
+  useEffect(() => {
+    if (status === 'open') return;
+    snapRef.current = EMPTY_SWM_SNAPSHOT;
+    setSnap(EMPTY_SWM_SNAPSHOT);
+  }, [status]);
+
+  // 0x46 帧到达即解码（不经过 Trace 的批量缓冲）；只有面板值真的变化才触发 React 渲染
   useEffect(() => {
     const db = dbc.data;
     if (!db) return;
-    const fresh = link.frames
-      .filter((f) => f.seq > lastSeq.current)
-      .sort((a, b) => a.seq - b.seq);
-    if (fresh.length === 0) return;
-
-    let next = snapRef.current;
-    let maxSeq = lastSeq.current;
-    for (const frame of fresh) {
-      if (frame.seq > maxSeq) maxSeq = frame.seq;
-      if (frame.id === SWM_FRAME_ID) next = decodeSwmFrame(db, frame.data, next);
+    const apply = (data: string) => {
+      const next = decodeSwmFrame(db, data, snapRef.current);
+      if (!sameSwmSnapshot(next, snapRef.current)) {
+        snapRef.current = next;
+        setSnap(next);
+      }
+    };
+    const unsubscribe = canLink.subscribeFrames((f) => {
+      if (f.dir !== 'rx' || f.id !== SWM_FRAME_ID) return;
+      if (canLink.getSnapshot().status !== 'open') return;
+      apply(f.data);
+    });
+    // DBC 就绪前缓冲区里已有的 0x46 帧补解一次（按到达顺序推出存档位）
+    if (!snapRef.current.reported) {
+      canLink
+        .getSnapshot()
+        .frames.filter((f) => f.dir === 'rx' && f.id === SWM_FRAME_ID)
+        .sort((a, b) => a.seq - b.seq)
+        .forEach((f) => apply(f.data));
     }
-    lastSeq.current = maxSeq;
-    if (next !== snapRef.current) {
-      snapRef.current = next;
-      setSnap(next);
-    }
-  }, [link.frames, dbc.data]);
+    return unsubscribe;
+  }, [dbc.data]);
 
   // 断开/未上报时显示 —
-  const view = link.status === 'open' ? snap : EMPTY_SWM_SNAPSHOT;
+  const view = status === 'open' ? snap : EMPTY_SWM_SNAPSHOT;
 
   return (
     <div className="swm-page">

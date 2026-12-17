@@ -1,7 +1,13 @@
 # AGENTS.md — JLR 硬件测试台架 HMI 开发说明
 
 > 本文件是**写给接手的 AI / 开发者**的交接文档。请先完整读一遍再动代码。
-> 最后更新：2026-12-17（**树莓派 kiosk 支持 F11 退出全屏并保持窗口模式**：`deploy/kiosk.sh`
+> 最后更新：2026-12-17（**SWM 面板显示延迟优化**：`canLink` 新增逐帧回调 `subscribeFrames`，
+> `SWMTesting` 改为 SSE 收到的 `0x46` 立即解码，且只在面板值变化时才 `setState`；页面不再订阅整份
+> Trace 快照（只订阅 `status` 字符串），Trace 批量刷新 100ms→200ms、`FrameRow` 加 `memo`，
+> 大幅减少树莓派上 200 行 Trace 高频重渲染和整页重绘；实测 BMCLI SSE 自身有 ~60-70ms 突发批量到达，
+> HMI 侧不再额外叠加 100ms 批处理 + 两段式 effect 渲染）
+>
+> 2026-12-17（**树莓派 kiosk 支持 F11 退出全屏并保持窗口模式**：`deploy/kiosk.sh`
 > 改用 `--app="$APP_URL" --start-fullscreen`（原来的 `--kiosk` 会屏蔽 F11），开机仍无地址栏全屏；
 > 实测 F11 退出后窗口模式持续保持（几何监视无变化），再按 F11 恢复全屏；另加 `flock`
 > 单实例看门狗 + 启动时清理残留的 rig-kiosk profile Chromium，避免重复启动叠出多个窗口
@@ -257,7 +263,7 @@ src/
     channelConfig.ts   XL2 通道配置：页面→CH 端口映射（localStorage `hmi.xl2-channels.v1`）、/devices 查 UID、解析物理选择器 `<UID>/<port>`
     cwcmLink.ts        CWCM LIN 链路（BMCLI Web）：按 Config 选择器开主通道、充电开关（唤醒脉冲 / 70 ms 周期 / 0x3C 休眠）、Trace 快照
     windowLink.ts      Windows LIN 链路（BMCLI Web，模拟 DRDM 主节点）：9.6k/LIN 2.1/enhanced，周期 0x26 + 读 0x20、连上轮询 0x24 拼零件号、拨杆解码与背光状态
-    canLink.ts         CAN 链路（BMCLI Web）：每页独立 store（swm/sws/wdcm）、按 Config 选择器 open/DELETE（带租约）、SSE 订阅原始帧、200 帧缓冲 + 100 ms 批量通知
+    canLink.ts         CAN 链路（BMCLI Web）：每页独立 store（swm/sws/wdcm）、按 Config 选择器 open/DELETE（带租约）、SSE 订阅原始帧、200 帧缓冲 + 200 ms 批量通知（另有 subscribeFrames 逐帧实时回调）
     dbc.ts             DBC 解析：BO_/SG_/VAL_，Intel/Motorola、有符号、factor/offset；mux、SG_MUL_VAL_、
                        CAN FD（VFrameFormat）、SIG_VALTYPE_ 都会进警告；坏行不静默丢
     dbcStore.ts        每页一份的 DBC：导入的存 localStorage（hmi.dbc.v1.<page>），没导入时加载 public/dbc/<page>.dbc
@@ -400,6 +406,12 @@ class BenchStore {
   Disconnect 后 RX/TX 冻结、通道自动关闭，等待数秒再监听 CH2 为 0 帧（模块已休眠）。
   P 档在 DBC 里没有对应信号（`GSMDetentReq` 只有 U1/U2/Stable/D1/D2）：用户 2026-12-17 已确认
   **P 档是硬线信号，不走 CAN**，所以 Gear 初始为 `—` 属正常，不需要补 P 档 CAN 信号。
+- **SWM 面板延迟（2026-12-17，树莓派实测）**：BMCLI SSE 事件本身按 ~60-70 ms 突发批量送达
+  （用 Python 订 `messages/stream` 实测到达间隔：平均 9.8 ms、大量 <1 ms 连发 + 每 ~65 ms 一次空档）；
+  HMI 侧原来又叠加 100 ms 批处理 + `useEffect` 解码 + 整页（含 200 行 Trace）10 Hz 重渲染。
+  已改为 `canLink.subscribeFrames` 逐帧回调里直接解码 `0x46`，值变化才触发一次小范围 React 更新；
+  `SWMTesting` 只订阅 `status` 字符串，Trace 单独 200 ms 批量刷新 + `FrameRow` memo。
+  面板最终延迟 ≈ BMCLI 突发到达延迟 + 一次 React 渲染，不要再把面板解码挂回 `link.frames` 批量刷新。
 
 #### XL2 通道配置（Config 按钮，2026-12-17 起）
 

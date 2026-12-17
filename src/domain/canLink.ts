@@ -16,7 +16,8 @@ import { channelConfig, type Xl2TargetPage } from './channelConfig';
 
 const API = '/api/v1';
 const MAX_FRAMES = 200;
-const FLUSH_MS = 100;
+/** Trace 批量刷新间隔：只影响列表渲染频率，监控面板的解码走 subscribeFrames 实时回调 */
+const FLUSH_MS = 200;
 
 /** CAN 总线参数：与 .bmcli 里 steering-can / wdcm-can 的定义一致 */
 const CAN_BITRATE = '500K';
@@ -145,6 +146,8 @@ async function releaseChannel(selector: string): Promise<void> {
 class CanLinkStore {
   private snap: CanLinkSnapshot = { ...INITIAL };
   private listeners = new Set<() => void>();
+  /** 逐帧实时回调（不经过批量缓冲，供 SWM 面板等需要最低延迟的解码用） */
+  private frameListeners = new Set<(frame: CanFrame) => void>();
   private es: EventSource | null = null;
   private pending: CanFrame[] = [];
   private flushTimer: number | null = null;
@@ -164,6 +167,14 @@ class CanLinkStore {
   };
 
   getSnapshot = (): CanLinkSnapshot => this.snap;
+
+  /** 订阅每一帧（SSE 收到即回调，不等待 Trace 批量刷新） */
+  subscribeFrames = (listener: (frame: CanFrame) => void) => {
+    this.frameListeners.add(listener);
+    return () => {
+      this.frameListeners.delete(listener);
+    };
+  };
 
   private emit() {
     this.snap = { ...this.snap };
@@ -265,7 +276,7 @@ class CanLinkStore {
       }
       if (ev?.event_kind !== 'rx_frame' && ev?.event_kind !== 'tx_complete') return;
       const dir: 'rx' | 'tx' = ev.direction === 'tx' ? 'tx' : 'rx';
-      this.pending.push({
+      const frame: CanFrame = {
         seq: ++this.seq,
         at: Date.now(),
         dir,
@@ -274,7 +285,9 @@ class CanLinkStore {
         data: String(ev.data || ''),
         kind: String(ev.event_kind),
         flags: Number(ev.flags) || 0,
-      });
+      };
+      this.frameListeners.forEach((l) => l(frame));
+      this.pending.push(frame);
       if (dir === 'tx') this.snap = { ...this.snap, tx: this.snap.tx + 1 };
       else this.snap = { ...this.snap, rx: this.snap.rx + 1 };
       // 计数也走批量通知，避免每帧触发渲染
