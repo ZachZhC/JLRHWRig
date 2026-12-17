@@ -92,7 +92,8 @@
 
 车轮测试台架（Hardware Test Rig）的人机界面（HMI）。深色工业风仪表盘，
 用一台屏幕模拟真实车上的多个控制模块，用于台架联调与演示。
-后续会接入树莓派 GPIO / CAN 真实硬件（目前 WCCM-BT 的蓝牙链路、CWCM 与 Windows 的 LIN 链路已接真实模块，其余三位仍为前端模拟或未接信号）。
+目前 WCCM-BT 的蓝牙链路、CWCM 与 Windows 的 LIN 链路、SWM 的 CAN FD 链路已接真实模块并可真机联调；
+SWS / WDCM 仍为前端完成、等默认 DBC 后做信号解码点亮（其余硬件接入见 §12）。
 
 顶部品牌：`DP-Hardware Team Rig · Test Version v0`，右侧有 `Config` 按钮（XL2 通道配置弹窗）与时钟。
 
@@ -136,11 +137,13 @@ npm run preview  # 预览 dist/，http://localhost:4173
 用 Chrome 新窗口打开 `http://localhost:4173/`；桌面上的 `启动HMI.bat` 只是 `call` 这个脚本。
 两个被最小化的「BMCLI Web」「HMI server」窗口不能关，关掉等于停服务。
 
-**CWCM 页还需要 BMCLI Web 在跑**（LIN 链路的后端）：
+**Windows / SWM / CWCM 等真机链路需要 BMCLI Web 在跑**（CAN / LIN 后端）：
 
 ```powershell
-& "$env:LOCALAPPDATA\Programs\BMCLI\bin\bmcli.exe" web start --listen=127.0.0.1:8080
+& "$env:LOCALAPPDATA\Programs\BMCLI\bin\bmcli.exe" web start --project="c:\JLR\70 AI\JLRHWRig" --listen=127.0.0.1:8080
 ```
+
+必须带 `--project=<仓库路径>`（或在仓库目录启动），否则 `/bench` 等接口看不到项目绑定。
 
 `/api/v1/*` 由 Vite dev（5173）和 preview（4173）的代理转到 `127.0.0.1:8080`，
 所以这两条路都能用；**`file://` 打开时 CWCM 页连不上**（相对 `/api` 没有宿主），
@@ -156,6 +159,8 @@ WCCM-BT 的串口功能也一样，台架上这两页统一走 http。
 `/home/jlr/Rig`（分支 `main`）。已装 Node v18.20.4 + npm 9.2.0，`npm ci`（68 包）与
 `npm run build` 均通过，`dist/` 约 4.6 MB，BMCLI Web 用 `--web-root` 能直接托管 `dist/`。
 Pi 上改完代码直接 `npm run build`，不用从 Windows 拷产物。
+**2026-12-17 更新**：Pi 已接 XL2（SN 21677 / UID `420E2E51E234`），SWM CH2（CAN FD 500K/2M + NM 唤醒）
+与 CWCM CH3（LIN 19200）真机通信已验证；软件渲染流畅度优化见文首 changelog 与 §11。
 
 远程接入走蓝牙 PAN：Pi 当 NAP（`169.254.44.1/16`），Windows 加入后拿链路本地地址，
 **没有 DHCP / NAT / 默认路由**，企业网出口不变。SSH 端点是 `jlr@169.254.44.1:22`，
@@ -221,7 +226,9 @@ rig-kiosk profile Chromium —— 否则叠出两个全屏窗口时按 F11 只�
 不一定能覆盖，所以 `kiosk.sh` 改用 `CHROMIUM_USER_FLAGS="--disable-renderer-accessibility"` 覆盖整组系统默认参数
 （log 里会出现一条 deprecated 警告，可忽略）。软件合成下任何 `animation: ... infinite` 都会让合成器持续 60 fps 出帧：
 顶栏呼吸点一个就够让空载 renderer 占 32%、gpu 占 25%；新增常驻动画前先考虑树莓派开销。
-台架屏是 **DSI-1 720×1280、transform 270**（等效 1280×720），HMI 1:1 铺满。
+台架当前显示布局（2026-12-17 实测）：**DSI-1 1280×720 桌面在左，HDMI 1920×1200 HMI 窗口全屏在右**；
+XWayland 总画布 3200×1200，HMI 原点 `(1280, 0)`（xdotool / grim 坐标一致；wmctrl 坐标有偏移不可信）；
+1280×720 设计画布在 HDMI 上等比缩放居中。
 远程截图用 `grim`（构建里 jpeg 支持关闭）：`grim a.png && convert a.png -resize 1024x -quality 65 a.jpg`
 再把几十 KB 的 jpg 拉下来；**别直接传几百 KB 的原图**——PAN 在大流量下会断。
 
@@ -587,7 +594,7 @@ class BenchStore {
   帧数据在 `result.data`（无空格十六进制串）。`extractFrameData()` 已按此收窄，只读 `result.data`；
   `data` 缺失/为空时走"无数据返回（模块未应答）"分支。虚拟通道上 `sync-break` 会回
   503 `lin_transfer_failed / host-timeout`（Trace 里翻成「模块未应答（LIN 主机超时）」继续跑），
-  台架是否有真实 LIN 口、能否发唤醒脉冲要等 XL2 到货确认。
+  XL2 已到货（2026-12-17），CWCM 真机 LIN 联调已通过；上述虚拟通道返回为历史验证记录。
 - Trace 与 WCCM-BT 页同款（`.bta-frames` 复用）：`TX` 下发 / `RX` 模块应答 / `未应答` 计数，
   右上角还有丢帧数；清空按钮不清计数。**新帧置顶**（2026-12-01，`push()` 里 `[新帧, ...旧帧]`，
   与 WCCM-BT 页一致）—— Trace 不自动滚动，最新一行必须始终在视野里；要改回追加顺序先问用户。
@@ -812,7 +819,7 @@ USB 输出口：下方中间 3 个 + 右下 1 个，共 4 个，**不可单独�
 | 页面卡住 / 报 `WritableStream is locked` | 多个 `send()` 并发 `getWriter()`。`serialLink` 内部有 `writeChain` 排队，发帧一律走 `send()` |
 | RSSI 显示成 18 亿 / 0 | 负数 int32 是 10 字节补码，`pbDecode` 只留低 32 位，取值用 `pbInt32()` |
 | `0x3016` 里的设备状态读到 0 | 模块把 `device_state` 放在**字段 5**，供应商上位机的 proto 错位到 6（读出来永远是 NULL）。别照抄他们的字段号 |
-| CWCM 点「连接」报 `cwcm-lin 未绑定 XL2 端口` | 正常，XL2 还没到或没绑口。跑 `bmcli bench init --network=cwcm-lin --channel=<SN/port>`；原始报错是英文 `channel is not currently enumerated` |
+| CWCM 点「连接」报 `cwcm-lin 未绑定 XL2 端口` | XL2 已到货（桌面 / Pi 均已识别），先检查 USB 连接与顶栏 `Config` 里 CWCM 是否选到 CH3（`<UID>/2`）；原始报错是英文 `channel is not currently enumerated` |
 | 已绑定却仍报「未绑定 XL2 端口」 | `POST /channels` 不解析逻辑网名（`POST /messages` 会）。2026-12-14 曾改为先查 `GET /bench`，2026-12-17 起 CWCM 直接用 Config 的物理选择器（`<UID>/<port>`），不再依赖 `/bench` / `--project` |
 | CAN 点 Connect 报 `CAN open configuration is invalid` | `POST /channels` 的 CAN 仲裁波特率参数名是 `nominal_bitrate`（`bitrate` 是 LIN 专用）；正确写法 `{channel, mode:'normal', nominal_bitrate:'500K', termination:'120'}`（2026-12-17 实测） |
 | Config 弹窗一直显示 `Detecting XL2…` / 目标列是 `—` | `GET /api/v1/devices` 首次枚举硬件可能要几秒（已加 8 s 超时），等设备条出现 `BM-USB-XL2 · SN … · UID …` 再点 Connect；XL2 掉线/换口时点弹窗里的 Refresh |

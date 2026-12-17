@@ -15,7 +15,8 @@ npm run build    # 类型检查 + 生产构建（dist/）
 npm run preview  # 预览 dist/，http://localhost:4173
 ```
 
-Windows 台架上可直接双击 `start-hmi.bat`（起 4173 预览并打开浏览器）。
+Windows 台架上可直接双击 `start-hmi-once.bat`（自动拉起 BMCLI Web + 4173 预览并用 Chrome 打开）
+或 `start-hmi.bat`（仅起 4173 预览并打开浏览器）。
 树莓派 kiosk 用 `deploy/` 下的脚本部署。
 
 ## 设计基准
@@ -30,12 +31,12 @@ Windows 台架上可直接双击 `start-hmi.bat`（起 4173 预览并打开浏�
 
 | Tab | 说明 | 状态 |
 |---|---|---|
-| Windows Testing | 四门车窗（两段式 M/A 开关、自动防夹、LIN Trace） | 完成 |
-| SWM Testing | 方向盘模块：档位 / 转向灯 / 远近光 / 雨刮 / 雾灯 + CAN Trace | 完成 |
-| SWS Testing | 左右拨杆开关：LED 光条 + 菜单/娱乐/巡航/ADAS 监控 + CAN Trace | 完成 |
-| CWCM Testing | 中央有线充电：真实 LIN15 收发（「充电」开关 = 通讯/0x3C 休眠）、背光控制、USB 口 LED 跟随信号、LIN Trace | 已接真实 LIN（等 XL2 绑口） |
+| Windows Testing | 四门车窗 + 中央车辆俯视图 + DRDSP 开关面板（RL/RR 拨杆）+ 真实 LIN Trace | 已接真实 LIN（DRDSP） |
+| SWM Testing | 方向盘模块：6 个监控面板（Gear / Turn / High Beam / Wiper / Fog）+ CAN Trace | 已接真实 CAN FD（0x46 解码驱动） |
+| SWS Testing | 左右拨杆开关：LED 光条 + 菜单/娱乐/巡航/ADAS 监控 + CAN Trace | 前端完成，等 DBC 解码 |
+| CWCM Testing | 中央有线充电：真实 LIN15 收发（「充电」开关 = 通讯/0x3C 休眠）、背光控制、USB 口 LED 跟随信号、LIN Trace | 已接真实 LIN（XL2 CH3） |
 | WCCM-BT Testing | WCCM 蓝牙：扫描/配对/挂载真帧收发、4 路 UAC 真实出声、ANC/限幅器 + CDC Trace | 已接真实模块 |
-| WDCM Testing | 无线充电：实物图、NFC 感应动画、FOD 异物检测、25W/15W/5W/OFF 档位、Phone As Key | 前端完成，等 CAN 信号 |
+| WDCM Testing | 无线充电：实物图、NFC 感应动画、FOD 异物检测、25W/15W/5W/OFF 档位、Phone As Key | 前端完成，等 DBC/CAN 信号 |
 
 ## WCCM-BT 的两个前提
 
@@ -45,26 +46,33 @@ Windows 台架上可直接双击 `start-hmi.bat`（起 4173 预览并打开浏�
    `file://` 或局域网 IP 下没有 Web Serial / 音频设备枚举能力。
 2. **WCCM 的 COM 口是独占的**：供应商上位机开着时页面连不上，先关掉上位机。
 
-## CWCM 的运行前提
+## BMCLI Web / 真机链路前提
 
-CWCM 页的所有收发都走本机 **BMCLI Web**（`127.0.0.1:8080`，Vite 已把 `/api` 代理过去）：
+Windows / SWM / CWCM 等页面的收发都走本机 **BMCLI Web**（`127.0.0.1:8080`，Vite 已把 `/api` 代理过去）：
 
 ```powershell
-& "$env:LOCALAPPDATA\Programs\BMCLI\bin\bmcli.exe" web start --listen=127.0.0.1:8080
+& "$env:LOCALAPPDATA\Programs\BMCLI\bin\bmcli.exe" web start --project="c:\JLR\70 AI\JLRHWRig" --listen=127.0.0.1:8080
 ```
 
-XL2 到货后要先绑定 LIN 口（`bmcli bench init --network=cwcm-lin --channel=<SN/port>`），
-再从页面「连接」。用 `file://` 打开时连不上（相对 `/api` 没有宿主）。
+- 必须带 `--project=<仓库路径>`（或在仓库目录启动），否则 `/bench` 等接口看不到项目绑定。
+- **XL2（BM-USB-XL2，SN 21677 / UID `420E2E51E234`）已接入桌面与树莓派**，物理通道在页面右上角
+  `Config` 里选：Windows→CH4（LIN）、SWM→CH2（CAN FD 500K/2M）、CWCM→CH3（LIN 19200）、
+  SWS/WDCM→CH1（CAN FD），映射存 localStorage。
+- SWM 页 `Connect` 会自动打开 CH2 并每 500 ms 发 NM（`0x5D6`）唤醒/保活模块；`Disconnect` 停发 NM。
+- 用 `file://` 打开时连不上（相对 `/api` 没有宿主）。
 
-## 当前进度（2026-11-30）
+## 当前进度（2026-12-17）
 
-- 六个页面前端均已完成：CWCM / WCCM-BT 已删除模拟、改走真实链路；SWS / SWM / WDCM 已接 BMCLI 原始 CAN 帧与每页 DBC 导入，信号解码与点亮待做。
-- 树莓派台架机（CM4 / Bookworm / aarch64）已就绪：仓库在 `/home/jlr/Rig`，Node 18 + `npm ci` + `npm run build` 通过，`dist/` 约 4.6 MB。
-- BMCLI 1.6.9（arm64）已装在 Pi 上（用户级 + udev 规则），Web 服务跑在 `127.0.0.1:8080`；当前 0 个通道，等 XL2 到货后绑定。
-- 桌面与 Pi 之间用蓝牙 PAN + SSH 密钥直连，只走链路本地地址，不改企业网默认路由；访问 BMCLI Web 时用 SSH 本地转发 8080。
-- `deploy/kiosk.sh` 已把 HMI 与 BMCLI Web 合并：BMCLI Web 用 `--web-root` 在 8080 托管 `dist/`，HMI 与 `/api` 同源；找不到 BMCLI 才退回 8081 静态服务。BT-NAP 由 `rig-bt-nap.service` 开机自启，HMI 由 `~/.config/autostart/rig-kiosk.desktop` 在自动登录后全屏拉起（均已验证，Chromium 需走 XWayland）。
-- 整机重启串联已验证（2026-11-30 16:18）：开机后自动登录 → kiosk 起 BMCLI Web 托管 `dist/` → 全屏 HMI，`/api/v1/health` 正常，全程无人操作。蓝牙 PAN 重启后仍需手动加入，掉线时先把 Windows 蓝牙开关关 10 秒再开。
-- 待办：XL2 绑口与真机联调、默认 DBC/LDF、SWS/SWM/WDCM 点亮（Stage 2）。
+- 六个页面前端均已完成：WCCM-BT 接真实模块；CWCM、Windows（DRDSP）、SWM 已接真实 XL2 并在桌面 / 树莓派真机验证；
+  SWS / WDCM 已接 BMCLI 原始 CAN 帧与每页 DBC 导入，等默认 DBC 到位后做信号解码与点亮。
+- 桌面与 Pi 都已接入 XL2（CM4 / Bookworm / aarch64，仓库 `/home/jlr/Rig`）：桌面跑 BMCLI Web + 4173 预览，
+  Pi 由 `deploy/kiosk.sh` 用 BMCLI Web `--web-root` 在 8080 同源托管 `dist/`，Chromium 走 XWayland 全屏（`--app --start-fullscreen`，支持 F11 退出全屏，`flock` 单实例）。
+- Pi 上 SWM CH2（CAN FD 500K/2M + NM 唤醒）与 CWCM CH3（LIN 19200）真机通信正常；Pi 软件渲染下已做流畅度优化
+  （去掉常驻无限 CSS 动画、关闭无障碍树、Trace `content-visibility`、逐帧解码 + rAF 合并渲染，详见 AGENTS.md）。
+- 桌面与 Pi 之间用蓝牙 PAN + SSH 密钥直连（`jlr@169.254.44.1`），只走链路本地地址，不改企业网默认路由；
+  Pi 整机重启自启串联已验证（`rig-bt-nap.service` + `~/.config/autostart/rig-kiosk.desktop`）。
+- 待办：SWS / WDCM 默认 DBC 与 Stage 2 点亮、Windows DRDSP 背光控制（暂时挂起待换模块）、WCCM-BT 真机台架联调、
+  CWCM LIN Trace 升级（见 AGENTS.md §12）。
 
 ## 文档
 
