@@ -87,15 +87,13 @@ while true; do
 
   # 树莓派 Bookworm（Wayfire）上用 Chromium 自带 Wayland 后端会 SEGV（2026-11-30 实测），
   # 强制走 XWayland；旧的 --use-gl=angle/--ignore-gpu-blocklist 在 Bookworm 上会直接崩，不要再加回来。
-  # 用 --app + --start-fullscreen 而不是 --kiosk：开机同样全屏且无地址栏，
-  # 但 F11 可以退出/恢复全屏（--kiosk 会屏蔽 F11，且 Ctrl+Alt+F2 也被 Wayfire 吞掉）。
   "$BROWSER" \
-    --app="$APP_URL" --start-fullscreen \
-    --noerrdialogs --disable-infobars \
+    --kiosk --noerrdialogs --disable-infobars \
     --disable-session-crashed-bubble --hide-crash-restore-bubble \
     --no-first-run --no-default-browser-check --password-store=basic \
     --disable-pinch --overscroll-history-navigation=0 \
     --ozone-platform=x11 \
-    --user-data-dir="${HOME}/.cache/rig-kiosk"
+    --user-data-dir="${HOME}/.cache/rig-kiosk" \
+    "$APP_URL"
   sleep 2
 done
