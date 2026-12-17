@@ -1,7 +1,15 @@
 # AGENTS.md — JLR 硬件测试台架 HMI 开发说明
 
 > 本文件是**写给接手的 AI / 开发者**的交接文档。请先完整读一遍再动代码。
-> 最后更新：2026-12-17（**SWM 档杆快速拨动卡滞优化**：0x46 仍逐帧立即解码，但 React `setState`
+> 最后更新：2026-12-17（**树莓派流畅度诊断与优化**：实测 CM4 无降频/欠压（`get_throttled=0x0`、1.5 GHz、56 °C、
+> 内存充足），根因是软件渲染（`gbm_wrapper.cc Failed to export buffer to dma_buf`）下无限 CSS 动画强制持续出帧：
+> 顶栏 Config 呼吸点（每页常驻）空载就占 renderer ~32% + gpu ~25%，SWM/SWS 激活光晕 `glow-pulse` 同理；
+> 已把 `.chip .dot`、`.hotspot-glow` 改为静态，空载 renderer 32%→~6%、gpu 25%→~6%，
+> SWM 100 Hz Trace 连接时 renderer 70-76%→55-61%、gpu 23-26%→8-17%；`kiosk.sh` 用
+> `CHROMIUM_USER_FLAGS="--disable-renderer-accessibility"` 覆盖系统默认强加的 `--force-renderer-accessibility`；
+> `.can-frame` 加 `content-visibility: auto`。剩余差距来自 CM4 软件光栅化与 BMCLI SSE 60-70 ms 突发，属硬件上限）
+>
+> 2026-12-17（**SWM 档杆快速拨动卡滞优化**：0x46 仍逐帧立即解码，但 React `setState`
 > 用 `requestAnimationFrame` 合并，每显示帧最多渲染一次最新值（状态机顺序不丢）；
 > `CanTrace` 整体 `memo`，面板值变化不再带动 200 行 Trace 重新 reconcile；
 > `value-flash` 动画去掉软件渲染昂贵的 `filter: brightness`，改 opacity/transform 并缩短到 0.22s）
@@ -207,6 +215,12 @@ kiosk 也给 Chromium 固定了 `--user-data-dir=~/.cache/rig-kiosk`。
 `kiosk.sh` 用 `/tmp/rig-kiosk.lock` + `flock -n` 保证只有一个看门狗实例，并在启动时 pkill 残留的
 rig-kiosk profile Chromium —— 否则叠出两个全屏窗口时按 F11 只退掉最上层，看起来像"退出后过一会儿又自动全屏"。
 注意：退出全屏后不要用 Alt+F4 关窗口，看门狗会 2 秒后重新拉起全屏 Chromium。
+**Pi 软件渲染性能（2026-12-17 实测）**：kiosk.log 反复 `gbm_wrapper.cc(259) Failed to export buffer to dma_buf`
+说明 Bookworm/XWayland 下 GPU 加速不可用、走软件渲染；`/etc/chromium.d/00-rpi-vars` 默认给所有 Chromium
+加 `--force-renderer-accessibility`，且系统参数在用户参数之前，只追加 `--disable-renderer-accessibility`
+不一定能覆盖，所以 `kiosk.sh` 改用 `CHROMIUM_USER_FLAGS="--disable-renderer-accessibility"` 覆盖整组系统默认参数
+（log 里会出现一条 deprecated 警告，可忽略）。软件合成下任何 `animation: ... infinite` 都会让合成器持续 60 fps 出帧：
+顶栏呼吸点一个就够让空载 renderer 占 32%、gpu 占 25%；新增常驻动画前先考虑树莓派开销。
 台架屏是 **DSI-1 720×1280、transform 270**（等效 1280×720），HMI 1:1 铺满。
 远程截图用 `grim`（构建里 jpeg 支持关闭）：`grim a.png && convert a.png -resize 1024x -quality 65 a.jpg`
 再把几十 KB 的 jpg 拉下来；**别直接传几百 KB 的原图**——PAN 在大流量下会断。
@@ -419,6 +433,11 @@ class BenchStore {
   面板最终延迟 ≈ BMCLI 突发到达延迟 + 一次 React 渲染，不要再把面板解码挂回 `link.frames` 批量刷新。
   快速拨动档杆时一帧 SSE 突发里会有多次 detent 变化：解码按顺序更新 `snapRef`，但 `setState` 用 rAF
   合并为每显示帧一次；`CanTrace` 整体 `memo`；闪烁动画不要再用 `filter: brightness`（树莓派软件渲染很贵）。
+- **树莓派 vs 台式机流畅度（2026-12-17 实测结论）**：不是 XL2/CAN 链路或供电问题（`vcgencmd get_throttled=0x0`、
+  1.5 GHz、56 °C、7.8 GB 内存充足）；CM4 4 核软件渲染下 renderer + gpu 常占 1 个核的 70%+，100 Hz SWM Trace
+  每 200 ms 批量刷新仍要软件光栅化几十行等宽字符，台式机 GPU 合成没有这部分成本。已去掉常驻无限动画、关闭无障碍树、
+  Trace 行加 `content-visibility: auto`、`FrameRow` memo；仍未改的无限动画只有 CWCM `warn-tag` 与 WDCM
+  `nfc/fod` 涟漪（仅对应模块状态出现，后续若仍卡再改静态）。
 
 #### XL2 通道配置（Config 按钮，2026-12-17 起）
 

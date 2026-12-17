@@ -206,7 +206,7 @@ button {
   border-radius: 50%;
   background: var(--accent);
   box-shadow: 0 0 8px var(--accent);
-  animation: pulse 2s ease-in-out infinite;
+  /* 树莓派软件渲染下无限动画会强制持续出帧（空载也占 CPU），改为静态光点 */
 }
 
 .chip-btn {
@@ -218,16 +218,6 @@ button {
 .chip-btn:hover {
   border-color: rgba(47, 213, 195, 0.55);
   color: #d6f5ef;
-}
-
-@keyframes pulse {
-  0%,
-  100% {
-    opacity: 0.4;
-  }
-  50% {
-    opacity: 1;
-  }
 }
 
 .clock {
@@ -1666,13 +1656,8 @@ button {
   transform: translate(-50%, -50%);
   background: radial-gradient(circle, #f7cf77 0%, #f2b24c 50%, transparent 70%);
   box-shadow: 0 0 12px 4px rgba(242, 178, 76, 0.5), 0 0 24px 8px rgba(242, 178, 76, 0.2);
-  animation: glow-pulse 1.8s ease-in-out infinite;
+  /* 静态光晕：树莓派软件渲染下无限脉动动画会强制持续出帧、拖慢实时刷新 */
   pointer-events: none;
-}
-
-@keyframes glow-pulse {
-  0%, 100% { opacity: 0.75; transform: translate(-50%, -50%) scale(1); }
-  50% { opacity: 1; transform: translate(-50%, -50%) scale(1.15); }
 }
 
 /* 状态值变化时的闪一下 */
@@ -1995,6 +1980,9 @@ button {
   border-bottom: 1px solid rgba(28, 42, 54, 0.55);
   font-size: 10.5px;
   align-items: baseline;
+  /* 200 行 Trace 里滚动区外的行跳过布局/绘制，树莓派软件渲染下明显减负 */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 16px;
 }
 
 .can-frame:last-child {

@@ -103,6 +103,11 @@ while true; do
   # 用 --app + --start-fullscreen 而不是 --kiosk：开机同样全屏且无地址栏，
   # 但 F11 可以退出/恢复全屏（--kiosk 会屏蔽 F11）。
   # 9>&- 关闭看门狗锁的 fd，避免 Chromium 继承锁导致 kiosk.sh 重启时误判已有实例。
+  # 树莓派 /etc/chromium.d/00-rpi-vars 会给所有 Chromium 强制加 --force-renderer-accessibility，
+  # 实时 Trace（200 行高频刷新）下无障碍树更新很耗 CPU；且系统参数在用户参数之前，仅靠命令行
+  # 追加 --disable-renderer-accessibility 不一定能覆盖它，这里用 CHROMIUM_USER_FLAGS 覆盖掉整组
+  # 系统默认参数（只保留关闭无障碍，其余参数由下面命令行给全）。
+  CHROMIUM_USER_FLAGS="--disable-renderer-accessibility" \
   "$BROWSER" \
     --app="$APP_URL" --start-fullscreen \
     9>&- \
