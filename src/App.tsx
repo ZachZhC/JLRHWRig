@@ -6,6 +6,8 @@ import { SWSTesting } from './ui/SWSTesting';
 import { CWCMTesting } from './ui/CWCMTesting';
 import { BTAudioTesting } from './ui/BTAudioTesting';
 import { WDCMTesting } from './ui/WDCMTesting';
+import { ChannelConfigModal } from './ui/ChannelConfigModal';
+import { channelConfig } from './domain/channelConfig';
 
 /**
  * 设计基准分辨率：所有页面按这个尺寸排版，
@@ -17,6 +19,11 @@ const DESIGN_HEIGHT = 720;
 export default function App() {
   const [activeTab, setActiveTab] = useState<TestTab>('window');
   const [scale, setScale] = useState(1);
+  const [configOpen, setConfigOpen] = useState(false);
+
+  useEffect(() => {
+    channelConfig.init();
+  }, []);
 
   useEffect(() => {
     const fit = () =>
@@ -39,7 +46,11 @@ export default function App() {
         }}
       >
         <div className="app">
-          <TopBar activeTab={activeTab} onTabChange={setActiveTab} />
+          <TopBar
+            activeTab={activeTab}
+            onTabChange={setActiveTab}
+            onConfigOpen={() => setConfigOpen(true)}
+          />
 
           <main className="main">
             {activeTab === 'window' && <WindowPage />}
@@ -50,6 +61,7 @@ export default function App() {
             {activeTab === 'wdcm' && <WDCMTesting />}
           </main>
         </div>
+        {configOpen && <ChannelConfigModal onClose={() => setConfigOpen(false)} />}
       </div>
     </div>
   );

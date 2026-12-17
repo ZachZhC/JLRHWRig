@@ -1,0 +1,147 @@
+/**
+ * XL2 通道配置弹窗
+ *
+ * 指定每个测试页面使用 XL2 的哪一路（CH1/CH2 = CAN FD，CH3/CH4 = LIN）。
+ * 不兼容的通道仍然列出但置灰不可选；保存后已连接的页面会按新通道自动重连。
+ */
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import {
+  XL2_CHANNELS,
+  XL2_TARGETS,
+  channelConfig,
+  type Xl2ChannelMap,
+  type Xl2TargetPage,
+} from '../domain/channelConfig';
+import { cwcmLink } from '../domain/cwcmLink';
+import { getCanLink } from '../domain/canLink';
+
+interface ChannelConfigModalProps {
+  onClose: () => void;
+}
+
+export function ChannelConfigModal({ onClose }: ChannelConfigModalProps) {
+  const snap = useSyncExternalStore(channelConfig.subscribe, channelConfig.getSnapshot);
+  const [draft, setDraft] = useState<Xl2ChannelMap>(() => ({ ...snap.map }));
+
+  useEffect(() => {
+    channelConfig.init();
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const device = snap.device;
+  const selectorOf = (page: Xl2TargetPage) =>
+    device ? `${device.uid}/${draft[page]}` : '—';
+
+  const save = () => {
+    const changed = XL2_TARGETS.filter((t) => draft[t.page] !== snap.map[t.page]).map(
+      (t) => t.page,
+    );
+    channelConfig.save(draft);
+    onClose();
+    // 已连接的页面按新通道断开重连；未连接的页面保持不动，等用户点 Connect
+    for (const page of changed) {
+      if (page === 'cwcm') void cwcmLink.applyConfigChange();
+      else void getCanLink(page).applyConfigChange();
+    }
+  };
+
+  return (
+    <div
+      className="cfg-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label="XL2 channel configuration"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="cfg-dialog">
+        <div className="cfg-head">
+          <div>
+            <div className="cfg-title">XL2 Channel Config</div>
+            <div className="cfg-sub">Choose which XL2 channel each test page uses</div>
+          </div>
+          <button
+            type="button"
+            className="bta-btn is-mini"
+            onClick={() => void channelConfig.refreshDevice()}
+            disabled={snap.loading}
+          >
+            {snap.loading ? 'Detecting…' : 'Refresh'}
+          </button>
+        </div>
+
+        <div className={`cfg-device ${device ? '' : snap.loading ? 'is-loading' : 'is-err'}`}>
+          <span className="cfg-device-dot" />
+          {device ? (
+            <span>
+              {device.product} · SN {device.serial} · UID {device.uid}
+              {device.firmware ? ` · FW ${device.firmware}` : ''}
+            </span>
+          ) : (
+            <span>{snap.loading ? 'Detecting XL2…' : snap.deviceError || 'XL2 not detected'}</span>
+          )}
+        </div>
+
+        <div className="cfg-rows">
+          {XL2_TARGETS.map((target) => (
+            <div className="cfg-row" key={target.page}>
+              <span className="cfg-page">{target.label}</span>
+              <span className={`cfg-bus is-${target.bus}`}>
+                {target.bus === 'can' ? 'CAN FD' : 'LIN'}
+              </span>
+              <select
+                className="cfg-select"
+                value={String(draft[target.page])}
+                onChange={(e) =>
+                  setDraft((prev) => ({ ...prev, [target.page]: Number(e.target.value) }))
+                }
+                aria-label={`${target.label} XL2 channel`}
+              >
+                {XL2_CHANNELS.map((ch) => (
+                  <option
+                    key={ch.port}
+                    value={String(ch.port)}
+                    disabled={ch.bus !== target.bus}
+                  >
+                    Channel {ch.number} · {ch.busLabel}
+                  </option>
+                ))}
+              </select>
+              <span className="cfg-target" title={selectorOf(target.page)}>
+                {selectorOf(target.page)}
+              </span>
+            </div>
+          ))}
+        </div>
+
+        <div className="cfg-note">
+          CH1 / CH2 are CAN FD, CH3 / CH4 are LIN — incompatible channels are disabled.
+          <br />
+          Windows Testing (local simulation) and WCCM-BT Testing (USB serial) do not use XL2.
+        </div>
+
+        <div className="cfg-note">
+          Connected pages reconnect on the new channel after saving. The mapping is stored
+          in this browser (localStorage), so it survives reloads.
+        </div>
+
+        <div className="cfg-actions">
+          <button type="button" className="bta-btn is-mini" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="button" className="bta-btn is-mini is-primary" onClick={save}>
+            Save
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

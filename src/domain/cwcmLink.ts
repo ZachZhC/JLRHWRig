@@ -25,9 +25,7 @@ import {
   ingestWccmRes,
   type ElPowerStatus,
 } from './cwcm';
-
-/** bench 里的逻辑网络名，绑到 XL2 的 LIN 口后可直接用 */
-export const WCCM_CHANNEL = 'cwcm-lin';
+import { channelConfig } from './channelConfig';
 
 /** LIN 休眠指令：主请求帧 0x3C，首字节 0x00（NAD 0x00 广播休眠） */
 export const SLEEP_FRAME_ID = 0x3c;
@@ -61,7 +59,7 @@ function errorText(error: unknown): string {
 
 function openErrorMessage(raw: string): string {
   if (/not currently enumerated/i.test(raw)) {
-    return `${WCCM_CHANNEL} 未绑定 XL2 端口（设备到货后 bench init --channel=<SN/port>）`;
+    return '未找到 XL2 通道（检查 USB 连接与 Config 中的通道配置）';
   }
   return raw;
 }
@@ -183,8 +181,10 @@ class CwcmLinkStore {
   private identity: WccmIdentity = createIdentity();
   private failures = 0;
   private closing = false;
-  /** 实际打开的物理选择器：POST /channels 不解析逻辑网名，得先从 /bench 查出来 */
-  private selector = WCCM_CHANNEL;
+  /** 本次连接实际使用的物理选择器（Config 里选的 XL2 通道，如 420E2E51E234/2） */
+  private selector = '';
+  /** Trace 里显示用的通道名，如 XL2 CH3 (LIN) */
+  private channelLabel = '';
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -219,9 +219,18 @@ class CwcmLinkStore {
     if (this.snapshot.link === 'open' || this.snapshot.link === 'connecting') return;
     const gen = ++this.connectGen;
     this.notify({ link: 'connecting', linkError: null, running: false, sleeping: false });
-    const selector = await this.resolveSelector();
+    await channelConfig.ensureDevice();
     if (gen !== this.connectGen) return;
+    const resolved = channelConfig.resolve('cwcm');
+    if (!resolved) {
+      const message = channelConfig.getSnapshot().deviceError || 'XL2 未检测到（检查 USB 连接）';
+      this.notify({ link: 'error', linkError: message });
+      this.push('SYS', '—', 'LINK', `打开失败：${message}`, 'warn');
+      return;
+    }
+    const selector = resolved.selector;
     this.selector = selector;
+    this.channelLabel = resolved.label;
     try {
       await api('/channels', {
         method: 'POST',
@@ -276,27 +285,10 @@ class CwcmLinkStore {
     this.push('SYS', '—', 'LINK', `Channel ${this.selectorLabel()} opened (19.2 kbps · master)`, 'info');
   }
 
-  /**
-   * 把逻辑网名换成实际打开的物理选择器。
-   * BMCLI Web 的 POST /channels 不认 `cwcm-lin` 这类逻辑网名（回 channel_not_found），
-   * 但 GET /bench 会带上 bench.local.json 里的绑定，从这里取；
-   * /bench 不可用时退回逻辑名，保持旧行为。
-   */
-  private async resolveSelector(): Promise<string> {
-    try {
-      const body = await api('/bench');
-      const conn = (body?.bench?.connections ?? []).find(
-        (item: { network?: string; channel?: string }) => item.network === WCCM_CHANNEL && item.channel,
-      );
-      return conn?.channel ?? WCCM_CHANNEL;
-    } catch {
-      return WCCM_CHANNEL;
-    }
-  }
-
-  /** Trace 里显示用：绑了物理口就带上，方便核对 */
+  /** Trace 里显示用：带上 CH 编号与物理选择器，方便核对 */
   private selectorLabel(): string {
-    return this.selector === WCCM_CHANNEL ? WCCM_CHANNEL : `${WCCM_CHANNEL} → ${this.selector}`;
+    if (!this.selector) return this.channelLabel || 'XL2 LIN channel';
+    return `${this.channelLabel} · ${this.selector}`;
   }
 
   async disconnect() {
@@ -309,6 +301,16 @@ class CwcmLinkStore {
     } finally {
       this.closing = false;
     }
+  }
+
+  /** Config 改了 CWCM 通道且当前已连接：断开旧通道，按新配置重连；原来在充电则恢复充电 */
+  async applyConfigChange() {
+    const active = this.snapshot.link === 'open' || this.snapshot.link === 'connecting';
+    if (!active) return;
+    const wasRunning = this.snapshot.running;
+    await this.disconnect();
+    await this.connect();
+    if (wasRunning && this.snapshot.link === 'open') await this.setCharging(true);
   }
 
   private async closeChannel() {
@@ -415,7 +417,7 @@ class CwcmLinkStore {
     return api('/messages', {
       method: 'POST',
       body: JSON.stringify({
-        channel: WCCM_CHANNEL,
+        channel: this.selector,
         id,
         type,
         ...(data ? { data } : {}),

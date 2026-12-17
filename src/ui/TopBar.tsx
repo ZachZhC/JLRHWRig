@@ -23,9 +23,10 @@ function useClock() {
 interface TopBarProps {
   activeTab: TestTab;
   onTabChange: (tab: TestTab) => void;
+  onConfigOpen: () => void;
 }
 
-export function TopBar({ activeTab, onTabChange }: TopBarProps) {
+export function TopBar({ activeTab, onTabChange, onConfigOpen }: TopBarProps) {
   const now = useClock();
   const time = now.toLocaleTimeString('zh-CN', { hour12: false });
 
@@ -57,10 +58,15 @@ export function TopBar({ activeTab, onTabChange }: TopBarProps) {
       </nav>
 
       <div className="topbar-right">
-        <span className="chip">
+        <button
+          type="button"
+          className="chip chip-btn"
+          onClick={onConfigOpen}
+          title="XL2 channel configuration"
+        >
           <span className="dot" />
-          SIM INPUT
-        </span>
+          Config
+        </button>
         <span className="clock">{time}</span>
       </div>
     </header>

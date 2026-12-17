@@ -1,7 +1,14 @@
 # AGENTS.md — JLR 硬件测试台架 HMI 开发说明
 
 > 本文件是**写给接手的 AI / 开发者**的交接文档。请先完整读一遍再动代码。
-> 最后更新：2026-12-14（**接真实 XL2**：`POST /channels` 只认物理选择器，传逻辑网名 `cwcm-lin`
+> 最后更新：2026-12-17（**顶部 Config 替代 SIM INPUT**：每个测试页指定 XL2 通道 ——
+> `domain/channelConfig.ts` + `ui/ChannelConfigModal.tsx`，映射存 localStorage `hmi.xl2-channels.v1`
+> （默认 SWM/SWS/WDCM→CH1、CWCM→CH3），物理选择器由 `GET /devices` 的 UID 拼成 `<UID>/<port>`；
+> 弹窗列出全部 4 路、不兼容总线置灰（CH1/CH2=CAN FD，CH3/CH4=LIN）；三个 CAN 页拆成各自独立的
+> `CanLinkStore` 并改为页面自己 open/DELETE（带租约），`POST /channels` 的 CAN 仲裁参数名是
+> `nominal_bitrate`（`bitrate` 仅 LIN）；CWCM 不再查 `/bench` 解析，直接用 Config 的选择器；
+> 保存后已连接的页面自动按新通道重连）
+> 2026-12-14（**接真实 XL2**：`POST /channels` 只认物理选择器，传逻辑网名 `cwcm-lin`
 > 会回 `channel_not_found / channel is not currently enumerated`（`POST /messages` 反而会解析）；
 > CWCM 页改成先 `GET /bench` 取 `connections[].channel` 再 open / DELETE；
 > BMCLI Web 必须带 `--project=<仓库路径>`（或在仓库目录启动），否则 `/bench` 看不到绑定。
@@ -46,7 +53,7 @@
 用一台屏幕模拟真实车上的多个控制模块，用于台架联调与演示。
 后续会接入树莓派 GPIO / LIN / CAN 真实硬件（目前 WCCM-BT 的蓝牙链路、CWCM 的 LIN 链路已接真实模块，其余仍为前端模拟）。
 
-顶部品牌：`DP-Hardware Team Rig · Test Version v0`，右侧有 `模拟输入 SIM` 状态灯与时钟。
+顶部品牌：`DP-Hardware Team Rig · Test Version v0`，右侧有 `Config` 按钮（XL2 通道配置弹窗）与时钟。
 
 ### 六个测试页面（顶部 Tab 切换）
 
@@ -220,8 +227,9 @@ src/
     serial.ts          Web Serial 链路：选口/开关口、半帧拼接、按 CDC 表发帧、开箱三步握手
     audioout.ts        浏览器真实出声：枚举输出设备 / setSinkId 切路 / Zone↔声卡绑定（存 localStorage）
     cwcm.ts            CWCM/WCCM 的 LIN15 编解码唯一目录：0x26 打包、0x27 解析与零件号/序列号分块拼接
-    cwcmLink.ts        CWCM LIN 链路（BMCLI Web）：开主通道、充电开关（唤醒脉冲 / 70 ms 周期 / 0x3C 休眠）、Trace 快照
-    canLink.ts         CAN 链路（BMCLI Web）：列已开 CAN 通道、SSE 订阅原始帧、200 帧缓冲 + 100 ms 批量通知
+    channelConfig.ts   XL2 通道配置：页面→CH 端口映射（localStorage `hmi.xl2-channels.v1`）、/devices 查 UID、解析物理选择器 `<UID>/<port>`
+    cwcmLink.ts        CWCM LIN 链路（BMCLI Web）：按 Config 选择器开主通道、充电开关（唤醒脉冲 / 70 ms 周期 / 0x3C 休眠）、Trace 快照
+    canLink.ts         CAN 链路（BMCLI Web）：每页独立 store（swm/sws/wdcm）、按 Config 选择器 open/DELETE（带租约）、SSE 订阅原始帧、200 帧缓冲 + 100 ms 批量通知
     dbc.ts             DBC 解析：BO_/SG_/VAL_，Intel/Motorola、有符号、factor/offset；mux、SG_MUL_VAL_、
                        CAN FD（VFrameFormat）、SIG_VALTYPE_ 都会进警告；坏行不静默丢
     dbcStore.ts        每页一份的 DBC：导入的存 localStorage（hmi.dbc.v1.<page>），没导入时加载 public/dbc/<page>.dbc
@@ -231,13 +239,14 @@ src/
     ldfStore.ts        每页一份的 LDF（window / cwcm）：key hmi.ldf.v1.<page>；CWCM 默认 public/ldf/cwcm.ldf
     fileStore.ts       DBC/LDF 共用的「运行时文件」载体：恢复/导入/默认文件/20MB 限制/字号超限提示
   ui/
-    TopBar.tsx         Tab 定义 + 时钟（新增页面先改这里）
+    TopBar.tsx         Tab 定义 + Config 按钮 + 时钟（新增页面先改这里）
+    ChannelConfigModal.tsx  XL2 通道配置弹窗（Config 按钮打开）：设备状态 / 每页通道下拉 / 保存后重连
     WindowPage.tsx     车窗页（含键盘映射）
     DoorPanel.tsx      单个车门（玻璃动画 + 2×2 摇窗开关）
     CarFigure.tsx      中央车辆俯视图（只是一个 <img> + 文字）
     SWMTesting.tsx     方向盘页
     SWSTesting.tsx     拨杆页
-    CanTrace.tsx       两页共用的 CAN Trace：通道下拉 / 连接 / 原始帧 / Input DBC 与自检条
+    CanTrace.tsx       三页共用的 CAN Trace：显示 Config 通道 / 连接 / 原始帧 / Input DBC 与自检条
     TraceFileBar.tsx   Trace 头栏下的文件自检条（DBC/LDF 共用；`compact` = Windows 窄列形态）
     CWCMTesting.tsx    中央有线充电页（LIN Trace 头栏带 Input LDF）
     BTAudioTesting.tsx 蓝牙耳机音频页
@@ -331,12 +340,38 @@ class BenchStore {
 - 实物图热区用**百分比坐标**标定（相对图片宽高），不要写死 px。
 - 状态机在 `domain/swm.ts` / `domain/sws.ts`，UI 只读快照。
 
-#### CAN 链路（2026-11-27 起，`domain/canLink.ts` + `ui/CanTrace.tsx`）
+#### XL2 通道配置（Config 按钮，2026-12-17 起）
 
-- 各页共用**一条** SSE 订阅（同一条总线），切 Tab 不断；通道由 BMCLI 侧打开（台架项目 / 命令行），
-  页面只列「已打开的 CAN 通道」并订阅，**从不 open / DELETE 通道**。
-- 只显示真实帧：时戳（本地到达）、方向、ID、DLC、数据；断开后已收的行保留，计数不清（Clear 只清行）。
-- 没连上/没数据时显示提示（无通道 / 未连接 / 等待帧），**不造数据、不自动连接**。
+- 顶栏右上角 `Config` 按钮（原 `SIM INPUT` chip 改的）打开 `ui/ChannelConfigModal.tsx`。
+- 页面与总线映射在 `domain/channelConfig.ts` 的 `XL2_TARGETS`：SWM / SWS / WDCM = CAN，
+  CWCM = LIN；`XL2_CHANNELS` 固定 CH1/CH2 = CAN FD（端口 0/1）、CH3/CH4 = LIN（端口 2/3）。
+- localStorage 只存 CH 端口号（key `hmi.xl2-channels.v1`），默认 `{swm:0, sws:0, cwcm:2, wdcm:0}`
+  （CH1 / CH1 / CH3 / CH1）；`sanitizeMap` 会把总线类型不符的值回退默认。
+- 物理选择器由 `GET /api/v1/devices` 取当前 XL2 的 UID 后拼成 `<UID>/<port>`（当前
+  `420E2E51E234`，CH3 = `420E2E51E234/2`）；换 XL2 或换 USB 口不用改配置。`/devices` 没识别到 XL2
+  或 BMCLI 不可达时 `resolve()` 返回 null，页面显示 `XL2 not detected — check the USB connection`
+  并禁用 Connect。`refreshDevice()` 会显示 product / SN / UID / FW（弹窗里的 Refresh）。
+- 弹窗列出全部 4 个通道，总线类型不兼容的 `<option>` 直接 `disabled` 置灰（CAN 页只能选 CH1/CH2，
+  LIN 页只能选 CH3/CH4）；每行右侧显示预览选择器。
+- Windows Testing（本地仿真）与 WCCM-BT Testing（USB 串口）不走 XL2，只在弹窗底部文字说明。
+- 保存后只有**配置发生变化的页面**会被通知：若该页当前正在连接/已连接则断开并按新通道重连
+  （未连接的页面不动，等用户点 Connect）；CWCM 原来在充电会在重连后恢复充电。
+
+#### CAN 链路（2026-12-17 改版，`domain/canLink.ts` + `ui/CanTrace.tsx`）
+
+- SWM / SWS / WDCM **各有一份独立的 `CanLinkStore`**（`getCanLink(page)`），互不共享订阅，
+  通道由各页在 Config 里独立选择（可都选 CH1，也可分开 CH1/CH2）。
+- 点击 Connect：`channelConfig.ensureDevice()` → `resolve(page)` 得物理选择器 → 先 `GET /channels`
+  看是否已有 `open && bus==='can'` 的同选择器通道，没有就 `POST /channels`：
+  `{channel, mode:'normal', nominal_bitrate:'500K', termination:'120'}`（**CAN 仲裁波特率参数名是
+  `nominal_bitrate`，`bitrate` 只用于 LIN**）→ SSE `/messages/stream?channel=<selector>&from=now`。
+- 通道租约（引用计数，模块级 `leases`）：多个页面共用同一物理通道只开一次；只有当通道是页面自己
+  打开的（`owned=true`）且最后一个使用它的页面断开时才 DELETE；本来就由 BMCLI/命令行打开的通道断开时不删。
+- 断开/SSE 断开后保留已收行与计数（Clear 只清行）；Config 保存后已连接的页面自动断开重连。
+- Trace 头栏只显示 Config 选中的通道标签（`XL2 CH1 (CAN FD)`，title 是物理选择器），
+  **不再有通道下拉和 Refresh**；没连上/没数据时按原因显示提示（未检测到 XL2 / 未连接 / 等待帧），
+  **不造数据、不自动连接**。
+- 只显示真实帧：时戳（本地到达）、方向、ID、DLC、数据。
 - BMCLI 的 SSE 客户端上限是 8 条，泄漏会报 `sse_limit`；调试后可用 `bmcli web stop/start` 清干净。
 
 #### DBC 导入（每页一份，2026-11-27）
@@ -426,15 +461,15 @@ class BenchStore {
   | 背光滑条 | `BacklightIntensity` | 0–254（×0.3937 %），**255 = Fault Condition Present → Error Status，模块不下发 PWM、LED 停在上一档** |
 - 头栏状态胶囊：`LIN 已连接 / 连接中… / 连接失败 / LIN 未连接`，失败原因只放在 `title`
   和 Trace 里（完整文本太长，会撑破头栏）。
-- **打开失败最常见的原因**：`cwcm-lin 未绑定 XL2 端口`——`target.json` 里通道还没绑 SN/port，
-  等设备到了跑 `bmcli bench init --network=cwcm-lin --channel=<SN或port>`。
-  原始 daemon 报错是英文 `channel is not currently enumerated`，`openErrorMessage()` 负责翻成中文。
-- **逻辑网名要页面自己解析（2026-12-14 实测）**：`POST /channels` 只认物理选择器（`SN/port`）
-  或已开通道名，传 `cwcm-lin` 直接回 `channel_not_found`；而 `POST /messages` 会解析逻辑名
-  （返回体 `details.selector_kind=network` + `resolved_channel`）。所以 `connect()` 先用
-  `GET /api/v1/bench` 取 `bench.connections[].channel`，再用物理口 open / DELETE；
-  页面 Trace 里显示 `cwcm-lin → 420E2E51E234/2`。`/bench` 不可用时退回逻辑名（旧行为）。
-  **BMCLI Web 必须带 `--project=<仓库路径>` 启动**（或从仓库目录启动），否则 `/bench` 看到的是空项目。
+- **通道来自 Config（2026-12-17 起）**：`connect()` 先 `channelConfig.ensureDevice()`，再用
+  `channelConfig.resolve('cwcm')` 取物理选择器（`<XL2 UID>/<port>`，默认 CH3 = `420E2E51E234/2`），
+  直接 `POST /channels` 打开（不再查 `GET /bench`，也不再使用逻辑网名 `cwcm-lin`；`WCCM_CHANNEL` 常量已删）。
+  头栏胶囊 title 与 Trace 里显示 `XL2 CH3 (LIN) (420E2E51E234/2)`，换通道只需改 Config。
+- **打开失败最常见的原因**：XL2 未检测到 / BMCLI 不可达（`resolve()` 失败时状态 `error`，
+  Trace 里写「打开失败：…」）；`POST /channels` 仍只认物理选择器（传逻辑网名会回
+  `channel_not_found`，`openErrorMessage()` 负责翻成中文）。
+- **Config 保存后自动重连**：`applyConfigChange()` 在通道 open/connecting 时先 `disconnect()`
+  （按老选择器收尾，充电中照旧先发 0x3C 再 DELETE）再按新选择器 `connect()`；原本在充电会恢复充电。
 - **XL2 掉枚举的识别（2026-12-14 实测）**：USB 重新枚举后 `channel enumerate` 的
   `real_devices` 变 0，此时 LIN `master-write` 仍返回 `accepted:1 / errors:0`（异步 publish 不校验硬件），
   `master-read` 永远超时，`GET /channels` 甚至会挂死。**判断设备在不在只能看 `real_devices`**，
@@ -673,7 +708,9 @@ USB 输出口：下方中间 3 个 + 右下 1 个，共 4 个，**不可单独�
 | RSSI 显示成 18 亿 / 0 | 负数 int32 是 10 字节补码，`pbDecode` 只留低 32 位，取值用 `pbInt32()` |
 | `0x3016` 里的设备状态读到 0 | 模块把 `device_state` 放在**字段 5**，供应商上位机的 proto 错位到 6（读出来永远是 NULL）。别照抄他们的字段号 |
 | CWCM 点「连接」报 `cwcm-lin 未绑定 XL2 端口` | 正常，XL2 还没到或没绑口。跑 `bmcli bench init --network=cwcm-lin --channel=<SN/port>`；原始报错是英文 `channel is not currently enumerated` |
-| 已绑定却仍报「未绑定 XL2 端口」 | `POST /channels` 不解析逻辑网名（`POST /messages` 会）。页面已改成先 `GET /bench` 取物理口（2026-12-14）；另确认 BMCLI Web 是带 `--project=<仓库>` 或从仓库目录启动的，否则 `/bench` 拿不到绑定 |
+| 已绑定却仍报「未绑定 XL2 端口」 | `POST /channels` 不解析逻辑网名（`POST /messages` 会）。2026-12-14 曾改为先查 `GET /bench`，2026-12-17 起 CWCM 直接用 Config 的物理选择器（`<UID>/<port>`），不再依赖 `/bench` / `--project` |
+| CAN 点 Connect 报 `CAN open configuration is invalid` | `POST /channels` 的 CAN 仲裁波特率参数名是 `nominal_bitrate`（`bitrate` 是 LIN 专用）；正确写法 `{channel, mode:'normal', nominal_bitrate:'500K', termination:'120'}`（2026-12-17 实测） |
+| Config 弹窗一直显示 `Detecting XL2…` / 目标列是 `—` | `GET /api/v1/devices` 首次枚举硬件可能要几秒（已加 8 s 超时），等设备条出现 `BM-USB-XL2 · SN … · UID …` 再点 Connect；XL2 掉线/换口时点弹窗里的 Refresh |
 | CWCM 页在 `file://` / `npm run preview` 下连不上 | `/api` 是相对路径，`file://` 没有宿主；preview 已在 `vite.config.ts` 里配了代理（2026-11-26 补） |
 | master-read 拿不到应答数据 | 返回体在 OpenAPI 里没写 payload 字段。已实测帧数据在 `result.data`（2026-11-26），`extractFrameData()` 只读这一处 |
 | 发了 0x3C 没进休眠 | 0x3C 是**诊断帧，classic 校验和**，不是 enhanced；ID 0x3C / 数据全 0 缺一不可 |
@@ -721,12 +758,9 @@ USB 输出口：下方中间 3 个 + 右下 1 个，共 4 个，**不可单独�
       （ANC/Limiter 那一项随控件删除自然取消）
 - [ ] 确认 ANC / Limiter 两族报文（0x2031~0x2046）在真实模块上的实际编号——供应商上位机未实现，目前只有 SSRD 依据；
       页面已不再下发这两族，等需要时再加回控件
-- [ ] **CWCM LIN 真机联调**（等 XL2 到货）：先 `bmcli bench init --project=... --network=cwcm-lin --channel=<SN/port> --pullup=1k --power=off`，
-      重启 `bmcli web`，再从页面「连接」；然后逐项确认 —— 冷启动时按网络名打开是否是通的
-      （虚拟通道上未开过的逻辑名会回 404 `channel is not currently enumerated`，实测只有已经打开的通道能按名解析；
-      真实 XL2 插入后是否会被枚举待确认，不行就把 `WCCM_CHANNEL` 常量直接换成 SN/port）、
-      0x26 模块能收、0x27 每帧回 2 字符且 blkNo 0–11 能拼满 24 字符、
-      0x3C 休眠能被模块接受、`sync-break` 能唤醒、`pullup 1k / power off` 这组参数是否合适
+- [x] **CWCM LIN 真机联调**：已接真实 XL2 + WCCM（0x27 零件号 `V8E2-219208-AA02` / 序列号
+      `6001021320000668` 实测拼满；接插件松动会全静默，重插即可）。通道由 Config 选（默认 CH3），
+      `pullup 1k / power off / 19.2k / master / enhanced` 参数沿用；0x3C 休眠 / sync-break 唤醒仍需现场按需复验
 - [ ] **CWCM 调度范围**（2026-11-27 定：先只发 0x26/0x27）：真机上模块若报通讯/总线错误，
       再考虑补 Normal_L5 的 0x21–0x25（那五帧在 LDF 里是别的节点发布的）
 - [ ] **CWCM LIN Trace 升级**（2026-11-27 评估，**决定等 XL2 后再做**；新帧置顶已于 2026-12-01 完成）：
@@ -735,7 +769,7 @@ USB 输出口：下方中间 3 个 + 右下 1 个，共 4 个，**不可单独�
       （LDF 已在页面上载入：0x21–0x27 + 0x3C/0x3D，17 帧 / 97 信号，`domain/ldf.ts` 已解析出
       factor/offset/枚举，差信号解码 + 行内展开 + 信号监视表）；
       进阶可选：用 BMCLI `/messages/stream`（SSE，硬件时戳 + gap 事件）替代现在的软件时戳同步事务
-- [ ] **XL2 到货后绑定四个逻辑网**：`steering-can` / `wdcm-can` / `window-lin` / `cwcm-lin`，
-      先跑 `bmcli doctor` 确认设备枚举，再 `bmcli bench init --network=... --channel=<SN/port>`；
-      XL2 插 Pi 的 USB，供电不稳时用带电源的 hub
+- [x] **XL2 已到（2026-12-17）**：页面通道改由顶栏 Config 选择（默认 SWM/SWS/WDCM→CH1、CWCM→CH3），
+      物理选择器用 `/devices` 的 UID 动态拼；`.bmcli` 里的逻辑网绑定只保留给命令行工具使用
+      （Pi 上还需要时再 `bmcli bench init --network=... --channel=<SN/port>`）
 - [ ] 接真实硬件：树莓派 GPIO（Windows）、CAN 收发（LIN 已走 XL2 方案）

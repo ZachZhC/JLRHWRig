@@ -1,5 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
-import { canLink, type CanChannel, type CanFrame } from '../domain/canLink';
+import { getCanLink, type CanFrame } from '../domain/canLink';
+import { channelConfig } from '../domain/channelConfig';
 import { getDbcStore, type DbcPage } from '../domain/dbcStore';
 import { TraceFileBar } from './TraceFileBar';
 
@@ -20,11 +21,6 @@ function fmtData(data: string) {
   return (data.match(/../g) ?? []).join(' ');
 }
 
-function channelLabel(c: CanChannel) {
-  const rate = c.nominalBps ? ` · ${c.nominalBps / 1000}K` : '';
-  return `${c.name}${rate}`;
-}
-
 function statusText(status: string) {
   switch (status) {
     case 'open': return 'Connected';
@@ -32,16 +28,6 @@ function statusText(status: string) {
     case 'error': return 'Connection failed';
     default: return 'Not connected';
   }
-}
-
-function emptyText(s: ReturnType<typeof canLink.getSnapshot>) {
-  if (s.status === 'error') return s.error;
-  if (s.status === 'connecting') return 'Connecting…';
-  if (s.status === 'open') return 'Connected, waiting for frames…';
-  if (s.listError) return s.listError;
-  if (s.channels.length === 0) return 'No open CAN channels — open one in BMCLI, then Refresh';
-  if (s.selected) return 'Ready — click Connect';
-  return 'Select a channel, then Connect';
 }
 
 function FrameRow({ f }: { f: CanFrame }) {
@@ -57,67 +43,64 @@ function FrameRow({ f }: { f: CanFrame }) {
 }
 
 export function CanTrace({ page }: { page: DbcPage }) {
-  const s = useSyncExternalStore(canLink.subscribe, canLink.getSnapshot);
+  const link = getCanLink(page);
+  const s = useSyncExternalStore(link.subscribe, link.getSnapshot);
+  const cfg = useSyncExternalStore(channelConfig.subscribe, channelConfig.getSnapshot);
   const dbc = getDbcStore(page);
   const d = useSyncExternalStore(dbc.subscribe, dbc.getSnapshot);
   const connected = s.status === 'open' || s.status === 'connecting';
+  const resolved = channelConfig.resolve(page);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (s.channels.length === 0 && !s.listError) canLink.refreshChannels();
-    // 只挂载时拉一次，之后靠「刷新」按钮
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    channelConfig.init();
   }, []);
 
   useEffect(() => {
     dbc.init();
   }, [dbc]);
 
+  const emptyText = () => {
+    if (s.status === 'error') return s.error;
+    if (s.status === 'connecting') return 'Connecting…';
+    if (s.status === 'open') return 'Connected, waiting for frames…';
+    if (!resolved) return cfg.deviceError || 'XL2 not detected — check the USB connection';
+    return `Ready — click Connect to open ${resolved.label}`;
+  };
+
   return (
     <div className="sws-trace">
       <div className="sws-trace-head">
         <span className={`sws-trace-dot can-dot is-${s.status}`} />
         <span className="sws-trace-title">CAN Trace</span>
-        <span className="sws-trace-sub" title={s.error || s.listError || undefined}>
+        <span className="sws-trace-sub" title={s.error || undefined}>
           · {statusText(s.status)}
         </span>
 
         <div className="can-ctl">
-          <select
-            className="can-select"
-            value={s.selected ?? ''}
-            disabled={connected}
-            onChange={(e) => canLink.select(e.target.value)}
+          <span
+            className={`can-target ${resolved ? '' : 'is-missing'}`}
+            title={s.target || resolved?.selector || cfg.deviceError || 'Set the XL2 channel in Config'}
           >
-            <option value="">Select channel…</option>
-            {s.channels.map((c) => (
-              <option key={c.selector} value={c.selector}>{channelLabel(c)}</option>
-            ))}
-          </select>
-          <button
-            type="button"
-            className="bta-btn is-mini"
-            disabled={connected}
-            onClick={() => canLink.refreshChannels()}
-          >
-            Refresh
-          </button>
+            {resolved ? resolved.label : 'No XL2 channel'}
+          </span>
           {connected ? (
-            <button type="button" className="bta-btn is-mini is-warn" onClick={() => canLink.disconnect()}>
+            <button type="button" className="bta-btn is-mini is-warn" onClick={() => { void link.disconnect(); }}>
               Disconnect
             </button>
           ) : (
             <button
               type="button"
               className="bta-btn is-mini is-primary"
-              disabled={!s.selected}
-              onClick={() => canLink.connect()}
+              disabled={!resolved}
+              title={resolved ? `Open ${resolved.selector}` : 'XL2 not detected'}
+              onClick={() => { void link.connect(); }}
             >
               Connect
             </button>
           )}
           <span className="can-count">RX {s.rx} / TX {s.tx}{s.gaps ? ` · lost ${s.gaps}` : ''}</span>
-          <button type="button" className="bta-btn is-mini" onClick={() => canLink.clearFrames()}>
+          <button type="button" className="bta-btn is-mini" onClick={() => link.clearFrames()}>
             Clear
           </button>
           <button
@@ -147,7 +130,7 @@ export function CanTrace({ page }: { page: DbcPage }) {
 
       <div className="sws-trace-body">
         {s.frames.length === 0 ? (
-          <div className="sws-trace-empty">{emptyText(s)}</div>
+          <div className="sws-trace-empty">{emptyText()}</div>
         ) : (
           <ul className="can-frames">
             {s.frames.map((f) => (

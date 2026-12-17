@@ -11,7 +11,8 @@
  */
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import cwcmImg from '../assets/cwcm.png';
-import { EL_POWER_OPTIONS, WCCM_CHANNEL, cwcmLink } from '../domain/cwcmLink';
+import { EL_POWER_OPTIONS, cwcmLink } from '../domain/cwcmLink';
+import { channelConfig } from '../domain/channelConfig';
 import { BACKLIGHT_FAULT } from '../domain/cwcm';
 import { getLdfStore } from '../domain/ldfStore';
 import { TraceFileBar } from './TraceFileBar';
@@ -35,7 +36,10 @@ function fmtTime(ts: number) {
 
 export function CWCMTesting() {
   const snap = useSyncExternalStore(cwcmLink.subscribe, cwcmLink.getSnapshot);
+  const cfgSnap = useSyncExternalStore(channelConfig.subscribe, channelConfig.getSnapshot);
   const ldfSnap = useSyncExternalStore(ldf.subscribe, ldf.getSnapshot);
+  const resolvedChannel = channelConfig.resolve('cwcm');
+  const channelLabel = resolvedChannel?.label ?? `XL2 CH${cfgSnap.map.cwcm + 1} (LIN)`;
   const fileRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     ldf.init();
@@ -73,7 +77,7 @@ export function CWCMTesting() {
           <div className="cwcm-head-actions">
             <span
               className={`cwcm-link-state ${live ? 'is-open' : snap.link === 'error' ? 'is-err' : ''}`}
-              title={snap.linkError ?? `Channel ${WCCM_CHANNEL} · 19.2 kbps · master`}
+              title={snap.linkError ?? `${channelLabel}${resolvedChannel ? ` (${resolvedChannel.selector})` : ''} · 19.2 kbps · master`}
             >
               {linkText}
             </span>
@@ -280,7 +284,7 @@ export function CWCMTesting() {
               {!live
                 ? (snap.link === 'error' && snap.linkError
                     ? snap.linkError
-                    : `Not connected — press "Connect" to open ${WCCM_CHANNEL} (XL2 master, 19.2 kbps)`)
+                    : `Not connected — press "Connect" to open ${channelLabel} (XL2 master, 19.2 kbps)`)
                 : snap.running
                   ? 'LIN active, waiting for 0x27 responses…'
                   : snap.sleeping
