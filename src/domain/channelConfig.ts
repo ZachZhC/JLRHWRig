@@ -48,10 +48,10 @@ export type Xl2ChannelMap = Record<Xl2TargetPage, number>;
 
 const STORAGE_KEY = 'hmi.xl2-channels.v1';
 
-/** 默认：CWCM 沿用之前台架的 CH3，Windows 用 CH4，三个 CAN 页默认 CH1 */
+/** 默认：Windows→CH4，CWCM→CH3，SWM 接 CAN2→CH2，SWS/WDCM 暂用 CH1 */
 export const DEFAULT_XL2_CHANNELS: Xl2ChannelMap = {
   window: 3,
-  swm: 0,
+  swm: 1,
   sws: 0,
   cwcm: 2,
   wdcm: 0,

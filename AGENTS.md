@@ -1,7 +1,15 @@
 # AGENTS.md — JLR 硬件测试台架 HMI 开发说明
 
 > 本文件是**写给接手的 AI / 开发者**的交接文档。请先完整读一遍再动代码。
-> 最后更新：2026-12-17（**Windows Testing 接真实 LIN（DRDSP 开关面板）**：`domain/windowLink.ts`
+> 最后更新：2026-12-17（**SWM 接真实 CAN FD + DBC 解码**：默认 `public/dbc/swm.dbc`
+> （SWM_A_MOTION1 NCR26Q1，`0x46 EVC_SWM_PR1_M1_10ms` 64 字节 CAN FD / 10 ms，500K+2M）；
+> `domain/dbc.ts` 增加 Intel/Motorola 信号解码，SWM 页 6 个监控面板改由真实 `0x46` 解码驱动
+> （Gear/Turn/HighBeam/FrontWiper/RearWiper/Fog），热区只反映状态不再模拟点击；未连接/未上报显示 `—`；
+> Config 默认 SWM 改到 CH2。**实测唤醒**：XL2 CH2 500K/2M 打开后总线全静默、发探测帧无 ACK 是模块在休眠；
+> 往 `0x5D6 M1_CAN_NodeSWM_NM` 发一帧 NM（`10 01 00 00 00 00 00 00`，CBV=0x10 active wakeup）
+> 后 <0.5 s 模块开始发 `0x46`/`0x3E0`/`0x3E1`，停发 NM 后数秒再次休眠；测试完记得 DELETE 通道）
+>
+> 2026-12-17（**Windows Testing 接真实 LIN（DRDSP 开关面板）**：`domain/windowLink.ts`
 > 让 XL2 当主节点（默认 Config CH4，`<UID>/3`），9.6 kbps / LIN 2.1 / **enhanced** / master；
 > 周期发 `0x26 DRDSP_Req_A`、读 `0x20 DRDSP_Res_A`（两个摇窗拨杆 → RL/RR）、连上后轮询 `0x24`
 > 读 6 块零件号（实测 `V8E2-14D340-CB`）；**已知问题：背光 ON/OFF 与亮度暂未生效**（详见 §7/§12，待换模块前先搁置）；
@@ -11,7 +19,7 @@
 >
 > 2026-12-17（**顶部 Config 替代 SIM INPUT**：每个测试页指定 XL2 通道 ——
 > `domain/channelConfig.ts` + `ui/ChannelConfigModal.tsx`，映射存 localStorage `hmi.xl2-channels.v1`
-> （默认 Windows→CH4、SWM/SWS/WDCM→CH1、CWCM→CH3），物理选择器由 `GET /devices` 的 UID 拼成 `<UID>/<port>`；
+> （默认 Windows→CH4、SWM→CH2、SWS/WDCM→CH1、CWCM→CH3），物理选择器由 `GET /devices` 的 UID 拼成 `<UID>/<port>`；
 > 弹窗列出全部 4 路、不兼容总线置灰（CH1/CH2=CAN FD，CH3/CH4=LIN）；三个 CAN 页拆成各自独立的
 > `CanLinkStore` 并改为页面自己 open/DELETE（带租约），`POST /channels` 的 CAN 仲裁参数名是
 > `nominal_bitrate`（`bitrate` 仅 LIN）；CWCM 不再查 `/bench` 解析，直接用 Config 的选择器；
@@ -68,7 +76,7 @@
 | Tab key | 页面 | 内容 | 状态 |
 |---|---|---|---|
 | `window` | Windows Testing | 四门车窗（FL/FR/RL/RR）+ 中央车辆俯视图 + DRDSP 开关面板 + 真实 LIN Trace | 已接真实 LIN（DRDSP：两个拨杆 + 背光条） |
-| `swm` | SWM Testing | 方向盘模块（Steering Wheel Module）实物图 + 6 个监控面板 + CAN Trace | 已完成 |
+| `swm` | SWM Testing | 方向盘模块（Steering Wheel Module）实物图 + 6 个监控面板 + CAN Trace | 已接真实 CAN FD（0x46 解码驱动 6 面板） |
 | `sws` | SWS Testing | 左右拨杆开关（Steering Wheel Switch）双实物图 + LED 光条 + 监控面板 + CAN Trace | 已完成 |
 | `cwcm` | CWCM Testing | 中央有线充电模块实物图 + LIN15 真实收发（充电=通讯/休眠）+ LIN Trace | 已接真实 LIN（XL2 CH3） |
 | `btaudio` | WCCM-BT Testing | WCCM 蓝牙耳机音频：4 条 UAC 音轨（=4 个 Zone）+ **浏览器真实出声的下行播放** + 全局 ANC/限幅器 + 真实 CDC Trace | 已接真实模块（无任何模拟） |
@@ -227,7 +235,7 @@ src/
     types.ts           DoorId / Direction / BenchEvent / DoorSnapshot ...
     doors.ts           四门静态定义
     bench.ts           车窗台架状态机（按压/自动/限位/事件日志）
-    swm.ts             方向盘模块状态机
+    swm.ts             方向盘模块真实 CAN FD 解码（0x46 → SWMSnapshot）
     sws.ts             拨杆开关状态机
     btaudio.ts         WCCM 蓝牙状态：只 ingest 模块上报、只发真帧；没报的字段留 null
     cdc.ts             CDC 协议唯一目录：帧编解码（22+len、CRC16-CCITT-FALSE）、最小 protobuf 读写、
@@ -366,14 +374,26 @@ class BenchStore {
 
 - 实物图热区用**百分比坐标**标定（相对图片宽高），不要写死 px。
 - 状态机在 `domain/swm.ts` / `domain/sws.ts`，UI 只读快照。
+- **SWM 已接真实 CAN FD（2026-12-17）**：Config 选 CH2（XL2 500K 仲裁 / 2M 数据），
+  Trace `Connect` 只监听不发送；SWM 页用 `domain/swm.ts::decodeSwmFrame` 逐帧解 `0x46`
+  （`EVC_SWM_PR1_M1_10ms`，64 字节，10 ms）驱动 6 个面板：`GSMDetentReq`→Gear/Lever、
+  `DirectionIndSwitchPos2`→Turn Signal、`MainBeamSwitch_Safety`→High Beam/Flash、
+  `WiperFrontCmd_Safety`→Front Wiper、`WiperRearCommand`→Rear Wiper、`FoglightRequest`→Fog Light；
+  未连接/未收到帧/信号无效显示 `—`。实物图热区只显示光晕，不再模拟点击。
+- **SWM 唤醒（实测）**：模块休眠时 XL2 CH2 上完全无帧、发探测帧也无 ACK（`tec=127`）；
+  往 `0x5D6 M1_CAN_NodeSWM_NM` 发 AUTOSAR NM 帧（`10 01 00 00 00 00 00 00`，byte0 CBV=0x10 active wakeup，
+  byte1 source node id=0x01）后模块 <0.5 s 醒来，开始发 `0x46`（10 ms）、`0x3E0`/`0x3E1`（2 s）；
+  停发 NM 后数秒自动睡回去。测试唤醒期间通道要一直开着并监听，用完 DELETE 关掉。
+  P 档在 DBC 里没有对应信号（`GSMDetentReq` 只有 U1/U2/Stable/D1/D2），所以 Gear 初始为 `—`。
 
 #### XL2 通道配置（Config 按钮，2026-12-17 起）
 
 - 顶栏右上角 `Config` 按钮（原 `SIM INPUT` chip 改的）打开 `ui/ChannelConfigModal.tsx`。
 - 页面与总线映射在 `domain/channelConfig.ts` 的 `XL2_TARGETS`：Windows / CWCM = LIN，
   SWM / SWS / WDCM = CAN；`XL2_CHANNELS` 固定 CH1/CH2 = CAN FD（端口 0/1）、CH3/CH4 = LIN（端口 2/3）。
-- localStorage 只存 CH 端口号（key `hmi.xl2-channels.v1`），默认 `{window:3, swm:0, sws:0, cwcm:2, wdcm:0}`
-  （Windows CH4 / CWCM CH3 / 三个 CAN 页 CH1）；`sanitizeMap` 会把总线类型不符的值回退默认。
+- localStorage 只存 CH 端口号（key `hmi.xl2-channels.v1`），默认 `{window:3, swm:1, sws:0, cwcm:2, wdcm:0}`
+  （Windows CH4 / CWCM CH3 / SWM CH2 / SWS、WDCM CH1）；`sanitizeMap` 会把总线类型不符的值回退默认。
+  旧浏览器里如果存过 `swm:0`，需要点 Config 把 SWM Testing 改到 CH2 才生效。
   Windows 与 CWCM 都是 LIN 主节点，需分配不同通道（默认已错开 CH4 / CH3）。
 - 物理选择器由 `GET /api/v1/devices` 取当前 XL2 的 UID 后拼成 `<UID>/<port>`（当前
   `420E2E51E234`，CH3 = `420E2E51E234/2`）；换 XL2 或换 USB 口不用改配置。`/devices` 没识别到 XL2
@@ -408,11 +428,14 @@ class BenchStore {
   导入的文件按页存 localStorage（`hmi.dbc.v1.<page>`），两页互不串。
 - 没导入过 → 尝试 `public/dbc/<page>.dbc`；没有就显示 `No DBC`（不点亮任何键）。
 - 自检条在 Trace 头栏下方：文件名 / N msg / M sig / 警告数；点警告展开逐条（中文诊断）。
-  坏行、VAL_ 引用不存在的报文/信号、mux、SG_MUL_VAL_、CAN FD、SIG_VALTYPE_ 都会列出来。
+  坏行、VAL_ 引用不存在的报文/信号、mux、SG_MUL_VAL_、SIG_VALTYPE_ 都会列出来；CAN FD 已支持解码，不再告警。
 - 解析在 `domain/dbc.ts`，只承诺 DBC 的标准子集；不认识的段跳过，但**不允许静默丢弃定义**。
+  `decodeSignal` / `signalValue` 支持 Intel/Motorola、有符号、factor/offset，64 字节 FD 的 `data` hex 串用
+  `parseHexBytes` 转字节数组（`CanFrame.data` 是连续 hex）。
 - 导入失败（0 条 BO_）时保留上一份能用的 DBC，只把失败原因显示出来。
 - 信号 → 键的映射表**仍写在代码里**（只在加信号/改语义时动，DBC 换版不需要改代码）。
-- 目前**只载入不自检点亮**：解码 + 点亮（Stage 2）还没做，等 DBC 到位、映射表确认后再接。
+- **SWM 已完成 Stage 2**：默认 `public/dbc/swm.dbc` 已放入，`domain/swm.ts` 把 `0x46` 解码成快照驱动 6 面板，
+  实机验证 `swm.dbc (default) 25 msg · 1926 sig`、RX 帧能点亮 OFF 等状态；SWS / WDCM 仍待接。
 
 #### LDF 导入（LIN 两页：Windows / CWCM，2026-11-27）
 
@@ -768,16 +791,17 @@ USB 输出口：下方中间 3 个 + 右下 1 个，共 4 个，**不可单独�
 
 ## 12. 待办（Next）
 
-- [ ] **默认 DBC**：用户后续提供，放 `public/dbc/swm.dbc` / `sws.dbc` / `wdcm.dbc`（页面没导入过时用它们）。
-      收到前页面显示 `No DBC`，不点亮任何键
+- [x] **SWM 默认 DBC**：`public/dbc/swm.dbc` 已放入（SWM_A_MOTION1_NCR26Q1，0x46 64 字节 CAN FD）
+- [ ] **默认 DBC（SWS / WDCM）**：用户后续提供，放 `public/dbc/sws.dbc` / `wdcm.dbc`。收到前页面显示 `No DBC`
 - [x] **Windows 页默认 LDF**：`public/ldf/window.ldf` 已放入（DRDM/DRDSP LIN1 NCR23Q4）；实际编解码在 `windowLink.ts` 固定实现
 - [x] **Windows LIN 真机联调（2026-12-17）**：DRDSP 从节点实测 `V8E2-14D340-CB`、两个拨杆请求；
   注意实物是 enhanced checksum（LDF 写 classic），已按 LIN 2.1/enhanced 通信
 - [ ] **Windows 背光控制未解决（2026-12-17 挂起，用户先换其他模块）**：ON/OFF 与亮度不生效
   （详见 §7 Windows Testing）。已排除独立唤醒/休眠与 checksum 问题；下一步：全零 `0x26` 对照、`DZM=4`、
   补 `0x30` 周期帧、确认实物是否 NCR26Q4 版新 LDF 位布局
-- [ ] **SWS/SWM 点亮（Stage 2）**：用导入的 DBC 解码 → 信号值 → 映射表（信号名+取值 → 热区），
-      超时全灭、发错键亮另一键（WDCM 的点亮也随这一阶段一起上）
+- [x] **SWM 点亮（Stage 2）**：用默认 `swm.dbc` 解码真实 `0x46` → 6 个监控面板/热区（实机验证，见 §7）
+- [ ] **SWS/WDCM 点亮（Stage 2）**：待 DBC 到位后用同样方式解码驱动热区/面板；
+      并补 SWM 超时全灭（目前断开时由页面直接显示 `—`，未做帧超时保持逻辑）
 - [ ] WDCM 接真实 CAN 信号：充电档位（25W/15W/5W/0）下发、NFC 检测触发、FOD 异物检测上报、Phone As Key 握手判定
       —— 这几项目前都是组件内 `useState`，届时建 `src/domain/wdcm.ts` 状态机替换
 - [ ] **WCCM-BT 页真机联调**：模拟已全删，页面动作全部走 `serialLink`，但只在假串口上验过状态机。

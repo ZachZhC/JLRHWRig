@@ -1,224 +1,144 @@
 /**
- * SWM (Steering Wheel Module) 状态机
+ * SWM (Steering Wheel Module) 真实 CAN FD 解码
  *
- * 两个物理分区：
- *   ┌───────────────┐                     ┌───────────────┐
- *   │  左侧组合开关  │                     │  右侧换挡怀挡  │
- *   └───────────────┘                     └───────────────┘
+ * DBC：SWM_A_MOTION1_NCR26Q1_260306.dbc（随包默认 public/dbc/swm.dbc）
+ *   - 通道：SWM_CANFD1_Ctrl / MOTION_1，CAN FD 500K 仲裁 + 2M 数据
+ *   - 周期帧：0x46 EVC_SWM_PR1_M1_10ms（64 字节，10 ms）
  *
- * 所有事件分 "按下 press" / "松开 release" 两阶段，MOMENTARY 型
- * 开关松开即回位；LATCHED 型按下则切换锁存状态。
+ * 页面 6 个监控面板全部来自 0x46 的解码结果：
+ *   Gear          ← GSMDetentReq
+ *   Turn Signal   ← DirectionIndSwitchPos2
+ *   High Beam     ← MainBeamSwitch_Safety
+ *   Front Wiper   ← WiperFrontCmd_Safety
+ *   Rear Wiper    ← WiperRearCommand
+ *   Fog Light     ← FoglightRequest
+ * 没有收到帧 / 信号值无效时对应字段为 null，页面显示 —。
  */
+import { parseHexBytes, signalValue, type DbcDatabase } from './dbc';
 
 export type Gear = 'P' | 'R' | 'N' | 'D';
+export type LeverGear = 'center' | 'up1' | 'up2' | 'down1' | 'down2';
 export type TurnLever = 'off' | 'left' | 'right';
 export type BeamLever = 'off' | 'flash' | 'high';
 export type WiperState = 'off' | 'intermittent' | 'wash';
 
 export interface SWMSnapshot {
-  /** 锁存档位（右侧怀挡） */
-  gear: Gear;
-  /** 怀挡当前瞬时位置（可视化用，松手回 center） */
-  leverGear: 'center' | 'up1' | 'up2' | 'down1' | 'down2';
-
-  /** 转向灯开关 —— LATCHED */
-  turn: TurnLever;
-
-  /** 远光/超车灯 —— Flash MOMENTARY, High LATCHED */
-  beam: BeamLever;
-
-  /** 前雨刮按钮 —— 每次 press 触发动作后回 off */
-  frontWiper: WiperState;
-  /** 后雨刮按钮 —— 每次 press 触发动作后回 off */
-  rearWiper: WiperState;
-
-  /** 雾灯 —— LATCHED toggle */
-  fog: boolean;
+  /** 收到并成功解码过至少一帧 0x46 */
+  reported: boolean;
+  /** 锁存档位：由 GSMDetentReq 的瞬时 detent 推导，Stable 时保持上一次档位 */
+  gear: Gear | null;
+  /** 怀挡当前 detent 位置 */
+  leverGear: LeverGear | null;
+  /** 转向灯开关 */
+  turn: TurnLever | null;
+  /** 远光 / 超车灯 */
+  beam: BeamLever | null;
+  /** 前雨刮命令 */
+  frontWiper: WiperState | null;
+  /** 后雨刮命令 */
+  rearWiper: WiperState | null;
+  /** 雾灯请求（0=Off，其余为按下次数，这里按 ON 显示） */
+  fog: boolean | null;
 }
 
-type Listener = () => void;
+export const SWM_FRAME_ID = 0x46;
 
-const INITIAL: SWMSnapshot = {
-  gear: 'P',
-  leverGear: 'center',
-  turn: 'off',
-  beam: 'off',
-  frontWiper: 'off',
-  rearWiper: 'off',
-  fog: false,
+export const EMPTY_SWM_SNAPSHOT: SWMSnapshot = {
+  reported: false,
+  gear: null,
+  leverGear: null,
+  turn: null,
+  beam: null,
+  frontWiper: null,
+  rearWiper: null,
+  fog: null,
 };
 
-export class SWMController {
-  private snap: SWMSnapshot = { ...INITIAL };
-  private listeners = new Set<Listener>();
-  /** 按钮 press 时记录一下，稍后 release 时据此回 off */
-  private wiperPressActive: { front: boolean; rear: boolean } = { front: false, rear: false };
+/** 用一条 0x46 原始帧更新 SWM 快照（未定义的信号返回 null） */
+export function decodeSwmFrame(db: DbcDatabase, rawData: string, prev: SWMSnapshot): SWMSnapshot {
+  const msg = db.byKey.get(`s:${SWM_FRAME_ID}`);
+  const bytes = parseHexBytes(rawData);
+  if (!msg || bytes.length === 0) return prev;
 
-  subscribe = (listener: Listener) => {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
+  const v = (name: string): number | null => signalValue(msg, bytes, name);
+
+  // ---- 怀挡：GSMDetentReq ----
+  // 0 Initialisation, 1 U1, 2 U2, 3 Stable, 4 D1, 5 D2, 7 Fault
+  const gearRaw = v('GSMDetentReq');
+  let gear = prev.gear;
+  let leverGear: LeverGear | null = null;
+  switch (gearRaw) {
+    case 1:
+      leverGear = 'up1';
+      gear = 'N';
+      break;
+    case 2:
+      leverGear = 'up2';
+      gear = 'R';
+      break;
+    case 3:
+      leverGear = 'center';
+      break;
+    case 4:
+      leverGear = 'down1';
+      gear = 'N';
+      break;
+    case 5:
+      leverGear = 'down2';
+      gear = 'D';
+      break;
+    default:
+      // 0=未初始化 / 7=故障 / null=未解码：显示 —
+      gear = null;
+      break;
+  }
+
+  // ---- 转向灯：DirectionIndSwitchPos2 ----
+  // 0 Neutral, 1 LH Flashed, 2 LH Permanent, 3 RH Flashed, 4 RH Permanent
+  const turnRaw = v('DirectionIndSwitchPos2');
+  const turn: TurnLever | null =
+    turnRaw === null
+      ? null
+      : turnRaw === 0
+        ? 'off'
+        : turnRaw === 1 || turnRaw === 2
+          ? 'left'
+          : turnRaw === 3 || turnRaw === 4
+            ? 'right'
+            : null;
+
+  // ---- 远光/超车灯：MainBeamSwitch_Safety ----
+  // 0 Neutral, 1 Flash, 2 N/A - Signal not available, 3 Toggle
+  const beamRaw = v('MainBeamSwitch_Safety');
+  const beam: BeamLever | null =
+    beamRaw === 0 ? 'off' : beamRaw === 1 ? 'flash' : beamRaw === 3 ? 'high' : null;
+
+  // ---- 前雨刮：WiperFrontCmd_Safety ----
+  // 0 no request, 1 single detent - mist (one wipe), 2 double detent - wash
+  const fwRaw = v('WiperFrontCmd_Safety');
+  const frontWiper: WiperState | null =
+    fwRaw === 0 ? 'off' : fwRaw === 1 ? 'intermittent' : fwRaw === 2 ? 'wash' : null;
+
+  // ---- 后雨刮：WiperRearCommand ----
+  // 0 no request, 1 Rear Wiper Request, 2 Rear Wash Request
+  const rwRaw = v('WiperRearCommand');
+  const rearWiper: WiperState | null =
+    rwRaw === 0 ? 'off' : rwRaw === 1 ? 'intermittent' : rwRaw === 2 ? 'wash' : null;
+
+  // ---- 雾灯：FoglightRequest ----
+  // 0 Off, 1 First press, 2 Second press, 3 Third press
+  const fogRaw = v('FoglightRequest');
+  const fog: boolean | null =
+    fogRaw === null ? null : fogRaw === 0 ? false : fogRaw >= 1 && fogRaw <= 3 ? true : null;
+
+  return {
+    reported: true,
+    gear,
+    leverGear,
+    turn,
+    beam,
+    frontWiper,
+    rearWiper,
+    fog,
   };
-
-  getSnapshot = (): SWMSnapshot => {
-    return this.snap;
-  };
-
-  /** 每次 emit 前浅拷贝 snap，保证 useSyncExternalStore 能检测到变化 */
-  private emit() {
-    this.snap = { ...this.snap };
-    this.listeners.forEach((l) => l());
-  }
-
-  /** 模拟完整快照重置（Debug 用） */
-  reset() {
-    this.snap = { ...INITIAL };
-    this.emit();
-  }
-
-  // ========== 右侧换挡怀挡（全部 MOMENTARY，档位锁存） ==========
-
-  /** 向上拨入第 1 档（轻拨）→ 档位锁为 N，lever 显示 up1 */
-  leverUp1Press() {
-    this.snap.leverGear = 'up1';
-    this.snap.gear = 'N';
-    this.emit();
-  }
-  leverUp1Release() {
-    this.snap.leverGear = 'center';
-    this.emit();
-  }
-
-  /** 向上拨入第 2 档（重拨）→ 档位锁为 R，lever 显示 up2 */
-  leverUp2Press() {
-    this.snap.leverGear = 'up2';
-    this.snap.gear = 'R';
-    this.emit();
-  }
-  leverUp2Release() {
-    this.snap.leverGear = 'center';
-    this.emit();
-  }
-
-  /** 向下拨入第 1 档（轻拨）→ 档位锁为 N，lever 显示 down1 */
-  leverDown1Press() {
-    this.snap.leverGear = 'down1';
-    this.snap.gear = 'N';
-    this.emit();
-  }
-  leverDown1Release() {
-    this.snap.leverGear = 'center';
-    this.emit();
-  }
-
-  /** 向下拨入第 2 档（重拨）→ 档位锁为 D，lever 显示 down2 */
-  leverDown2Press() {
-    this.snap.leverGear = 'down2';
-    this.snap.gear = 'D';
-    this.emit();
-  }
-  leverDown2Release() {
-    this.snap.leverGear = 'center';
-    this.emit();
-  }
-
-  /** P 按钮按下 */
-  pButtonPress() {
-    this.snap.gear = 'P';
-    this.emit();
-  }
-
-  // ========== 左侧组合开关 ==========
-
-  // --- 转向灯（Vertical axis, LATCHED）---
-  /** 向上拨 = 右转向灯 */
-  turnUpPress() {
-    this.snap.turn = this.snap.turn === 'right' ? 'off' : 'right';
-    this.emit();
-  }
-  /** 向下拨 = 左转向灯 */
-  turnDownPress() {
-    this.snap.turn = this.snap.turn === 'left' ? 'off' : 'left';
-    this.emit();
-  }
-
-  // --- 远光 / 超车灯（Push/Pull axis）---
-  /** 向驾驶员方向拉 = Flash 超车灯（MOMENTARY） */
-  flashPress() {
-    if (this.snap.beam !== 'high') {
-      this.snap.beam = 'flash';
-      this.emit();
-    }
-  }
-  flashRelease() {
-    if (this.snap.beam === 'flash') {
-      this.snap.beam = 'off';
-      this.emit();
-    }
-  }
-
-  /** 向外推 = 远光灯（LATCHED toggle） */
-  highBeamPress() {
-    this.snap.beam = this.snap.beam === 'high' ? 'off' : 'high';
-    this.emit();
-  }
-
-  // --- 前雨刮按钮 ---
-  /** 轻按 = 点刮 */
-  frontWiperLightPress() {
-    this.snap.frontWiper = 'intermittent';
-    this.wiperPressActive.front = true;
-    this.emit();
-  }
-  frontWiperLightRelease() {
-    if (this.wiperPressActive.front) {
-      this.wiperPressActive.front = false;
-      this.snap.frontWiper = 'off';
-      this.emit();
-    }
-  }
-  /** 重按 = 洗涤（按住即洗涤，松开回 off） */
-  frontWiperHardPress() {
-    this.snap.frontWiper = 'wash';
-    this.wiperPressActive.front = true;
-    this.emit();
-  }
-  frontWiperHardRelease() {
-    if (this.wiperPressActive.front) {
-      this.wiperPressActive.front = false;
-      this.snap.frontWiper = 'off';
-      this.emit();
-    }
-  }
-
-  // --- 后雨刮按钮 ---
-  rearWiperLightPress() {
-    this.snap.rearWiper = 'intermittent';
-    this.wiperPressActive.rear = true;
-    this.emit();
-  }
-  rearWiperLightRelease() {
-    if (this.wiperPressActive.rear) {
-      this.wiperPressActive.rear = false;
-      this.snap.rearWiper = 'off';
-      this.emit();
-    }
-  }
-  rearWiperHardPress() {
-    this.snap.rearWiper = 'wash';
-    this.wiperPressActive.rear = true;
-    this.emit();
-  }
-  rearWiperHardRelease() {
-    if (this.wiperPressActive.rear) {
-      this.wiperPressActive.rear = false;
-      this.snap.rearWiper = 'off';
-      this.emit();
-    }
-  }
-
-  // --- 雾灯按钮（toggle）---
-  fogPress() {
-    this.snap.fog = !this.snap.fog;
-    this.emit();
-  }
 }

@@ -58,6 +58,48 @@ export interface DbcDatabase {
 const MAX_WARNINGS = 40;
 const EXT_FLAG = 0x80000000;
 
+/** 十六进制报文内容（可带空格/分隔符）→ 字节数组 */
+export function parseHexBytes(data: string): Uint8Array {
+  const clean = String(data ?? '').replace(/[^0-9a-fA-F]/g, '');
+  if (!clean || clean.length % 2 !== 0) return new Uint8Array(0);
+  return Uint8Array.from(clean.match(/../g)!.map((pair) => parseInt(pair, 16)));
+}
+
+/**
+ * 按 DBC 的 Intel/Motorola 位序解出一个信号的物理值（raw * factor + offset）。
+ * 数据不够长、位数为 0 或超过 52 位（超出 JS 精确整数）时返回 null。
+ */
+export function decodeSignal(sig: DbcSignal, bytes: Uint8Array): number | null {
+  if (sig.length <= 0 || sig.length > 52) return null;
+  let raw = 0;
+  if (sig.order === 'intel') {
+    for (let i = 0; i < sig.length; i += 1) {
+      const bit = sig.start + i;
+      const byte = bytes[bit >> 3];
+      if (byte === undefined) return null;
+      raw += ((byte >> (bit & 7)) & 1) * 2 ** i;
+    }
+  } else {
+    // Motorola：起始位是信号 MSB，同字节内递减，到 bit0 后跳到下一字节的 bit7
+    let bit = sig.start;
+    for (let i = 0; i < sig.length; i += 1) {
+      const byte = bytes[bit >> 3];
+      if (byte === undefined) return null;
+      raw = raw * 2 + ((byte >> (bit & 7)) & 1);
+      bit = (bit & 7) === 0 ? bit + 15 : bit - 1;
+    }
+  }
+  if (sig.signed && raw >= 2 ** (sig.length - 1)) raw -= 2 ** sig.length;
+  return raw * sig.factor + sig.offset;
+}
+
+/** 解析报文并按信号名解码；报文或信号不存在时返回 null */
+export function signalValue(msg: DbcMessage, bytes: Uint8Array, name: string): number | null {
+  const sig = msg.signals.find((s) => s.name === name);
+  if (!sig) return null;
+  return decodeSignal(sig, bytes);
+}
+
 const RE_BO = /^BO_\s+(\d+)\s+([A-Za-z0-9_]+)\s*:\s*(\d+)\s+(\S+)/;
 const RE_SG =
   /^SG_\s+([A-Za-z0-9_]+)\s*(?:(M|m\d+)\s*)?:\s*(\d+)\|(\d+)@([01])([+-])\s*\(\s*([^,]+?)\s*,\s*([^)]+?)\s*\)\s*\[\s*([^|]*?)\s*\|\s*([^\]]*?)\s*\]\s*"([^"]*)"/;
@@ -207,8 +249,6 @@ export function parseDbc(text: string, fileName: string): DbcDatabase {
   const muxMessages = messages.filter((m) => m.signals.some((s) => s.mux !== null)).length;
   if (muxRelations > 0) warn(`存在 ${muxRelations} 条 SG_MUL_VAL_ 复用关系，暂不支持`);
   if (muxMessages > 0) warn(`${muxMessages} 条报文含复用信号（mux），解码前需确认取哪一支`);
-  const fdCount = messages.filter((m) => m.fd).length;
-  if (fdCount > 0) warn(`${fdCount} 条 CAN FD 报文（VFrameFormat 14/15），解码未验证`);
   if (floatSignals > 0) warn(`${floatSignals} 条信号为浮点（SIG_VALTYPE_），解码未实现`);
 
   return {

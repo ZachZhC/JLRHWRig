@@ -1,9 +1,17 @@
-import { useRef, useState, useSyncExternalStore } from 'react';
-import { SWMController, type SWMSnapshot } from '../domain/swm';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  EMPTY_SWM_SNAPSHOT,
+  SWM_FRAME_ID,
+  decodeSwmFrame,
+  type SWMSnapshot,
+} from '../domain/swm';
+import { getCanLink } from '../domain/canLink';
+import { getDbcStore } from '../domain/dbcStore';
 import swsImage from '../assets/sws_switch.png';
 import { CanTrace } from './CanTrace';
 
-const swm = new SWMController();
+const canLink = getCanLink('swm');
+const dbcStore = getDbcStore('swm');
 
 /** 热点位置（百分比，相对于图片容器） */
 interface Hotspot {
@@ -47,31 +55,14 @@ const HOTSPOTS: Hotspot[] = [
   { id: 'front-wp-hard',  label: 'Front Wiper · Wash', x: 1, y: 82, size: 38 },
 ];
 
-/**
- * MOMENTARY 事件绑定：mousedown → press, mouseup/mouseleave → release
- * LATCHED 型直接 click 触发 toggle
- */
-function usePressRelease(
-  press: () => void,
-  release: () => void,
-): { onMouseDown: () => void; onMouseUp: () => void; onMouseLeave: () => void; onTouchStart: (e: React.TouchEvent) => void; onTouchEnd: () => void } {
-  return {
-    onMouseDown: press,
-    onMouseUp: release,
-    onMouseLeave: release,
-    onTouchStart: (e) => { e.preventDefault(); press(); },
-    onTouchEnd: release,
-  };
-}
-
 /** 这个热点对应的状态是否"亮"（需要显示光晕） */
-function isHotspotActive(id: string, s: SWMSnapshot, pFlash: boolean): boolean {
+function isHotspotActive(id: string, s: SWMSnapshot): boolean {
   switch (id) {
     case 'gear-up1':       return s.leverGear === 'up1';
     case 'gear-up2':       return s.leverGear === 'up2';
     case 'gear-down1':     return s.leverGear === 'down1';
     case 'gear-down2':     return s.leverGear === 'down2';
-    case 'p-btn':          return pFlash;
+    case 'p-btn':          return false;
     case 'turn-up':        return s.turn === 'right';
     case 'turn-down':      return s.turn === 'left';
     case 'flash':          return s.beam === 'flash';
@@ -80,63 +71,62 @@ function isHotspotActive(id: string, s: SWMSnapshot, pFlash: boolean): boolean {
     case 'front-wp-hard':  return s.frontWiper === 'wash';
     case 'rear-wp-light':  return s.rearWiper === 'intermittent';
     case 'rear-wp-hard':   return s.rearWiper === 'wash';
-    case 'fog':            return s.fog;
+    case 'fog':            return s.fog === true;
     default: return false;
   }
 }
 
 export function SWMTesting() {
-  const snap = useSyncExternalStore(swm.subscribe, swm.getSnapshot);
+  const link = useSyncExternalStore(canLink.subscribe, canLink.getSnapshot);
+  const dbc = useSyncExternalStore(dbcStore.subscribe, dbcStore.getSnapshot);
+  const [snap, setSnap] = useState<SWMSnapshot>(EMPTY_SWM_SNAPSHOT);
+  const snapRef = useRef(snap);
+  const lastSeq = useRef(0);
   const [hoverId, setHoverId] = useState<string | null>(null);
-  const [pFlash, setPFlash] = useState(false);
-  const pTimer = useRef<number | null>(null);
 
-  /** P 按钮瞬时闪烁 300ms（不绑定档位） */
-  const flashP = () => {
-    setPFlash(true);
-    if (pTimer.current) window.clearTimeout(pTimer.current);
-    pTimer.current = window.setTimeout(() => setPFlash(false), 300);
-  };
+  useEffect(() => {
+    dbcStore.init();
+  }, []);
 
-  // ===== 热点事件处理 =====
-  const bindMomentary = (id: string) => {
-    switch (id) {
-      case 'gear-up1':       return usePressRelease(() => swm.leverUp1Press(),   () => swm.leverUp1Release());
-      case 'gear-up2':       return usePressRelease(() => swm.leverUp2Press(),   () => swm.leverUp2Release());
-      case 'gear-down1':     return usePressRelease(() => swm.leverDown1Press(), () => swm.leverDown1Release());
-      case 'gear-down2':     return usePressRelease(() => swm.leverDown2Press(), () => swm.leverDown2Release());
-      // P 档：单击触发 + 瞬时闪烁，不保持
-      case 'p-btn':          return { onMouseDown: () => { swm.pButtonPress(); flashP(); }, onMouseUp: () => {}, onMouseLeave: () => {}, onTouchStart: () => { swm.pButtonPress(); flashP(); }, onTouchEnd: () => {} };
-      case 'turn-up':        return { onMouseDown: () => swm.turnUpPress(), onMouseUp: () => {}, onMouseLeave: () => {}, onTouchStart: () => swm.turnUpPress(), onTouchEnd: () => {} };
-      case 'turn-down':      return { onMouseDown: () => swm.turnDownPress(), onMouseUp: () => {}, onMouseLeave: () => {}, onTouchStart: () => swm.turnDownPress(), onTouchEnd: () => {} };
-      case 'flash':          return usePressRelease(() => swm.flashPress(), () => swm.flashRelease());
-      case 'high-beam':      return { onMouseDown: () => swm.highBeamPress(), onMouseUp: () => {}, onMouseLeave: () => {}, onTouchStart: () => swm.highBeamPress(), onTouchEnd: () => {} };
-      case 'front-wp-light': return usePressRelease(() => swm.frontWiperLightPress(), () => swm.frontWiperLightRelease());
-      case 'front-wp-hard':  return usePressRelease(() => swm.frontWiperHardPress(),  () => swm.frontWiperHardRelease());
-      case 'rear-wp-light':  return usePressRelease(() => swm.rearWiperLightPress(),  () => swm.rearWiperLightRelease());
-      case 'rear-wp-hard':   return usePressRelease(() => swm.rearWiperHardPress(),   () => swm.rearWiperHardRelease());
-      case 'fog':            return { onMouseDown: () => swm.fogPress(), onMouseUp: () => {}, onMouseLeave: () => {}, onTouchStart: () => swm.fogPress(), onTouchEnd: () => {} };
-      default:               return { onMouseDown: () => {}, onMouseUp: () => {}, onMouseLeave: () => {}, onTouchStart: () => {}, onTouchEnd: () => {} };
+  // 逐帧解码新到的 0x46；DBC 就绪后补解缓冲区里已有帧
+  useEffect(() => {
+    const db = dbc.data;
+    if (!db) return;
+    const fresh = link.frames
+      .filter((f) => f.seq > lastSeq.current)
+      .sort((a, b) => a.seq - b.seq);
+    if (fresh.length === 0) return;
+
+    let next = snapRef.current;
+    let maxSeq = lastSeq.current;
+    for (const frame of fresh) {
+      if (frame.seq > maxSeq) maxSeq = frame.seq;
+      if (frame.id === SWM_FRAME_ID) next = decodeSwmFrame(db, frame.data, next);
     }
-  };
+    lastSeq.current = maxSeq;
+    if (next !== snapRef.current) {
+      snapRef.current = next;
+      setSnap(next);
+    }
+  }, [link.frames, dbc.data]);
+
+  // 断开/未上报时显示 —
+  const view = link.status === 'open' ? snap : EMPTY_SWM_SNAPSHOT;
 
   return (
     <div className="swm-page">
-      {/* ===== 上半：图片 + 交互热点 ===== */}
+      {/* ===== 上半：图片 + 状态热点 ===== */}
       <section className="swm-stage" aria-label="SWM combination switch view">
         <div className="swm-img-wrap">
           <img src={swsImage} alt="Steering Wheel Module Switch" className="swm-img" draggable={false} />
 
-          {/* 交互层 */}
+          {/* 热点只反映真实解码状态，不再承担模拟点击 */}
           <div className="swm-overlay">
             {HOTSPOTS.map((h) => {
-              const active = isHotspotActive(h.id, snap, pFlash);
-              const bind = bindMomentary(h.id);
-              const { onMouseLeave: bindLeave, ...restBind } = bind;
+              const active = isHotspotActive(h.id, view);
               return (
-                <button
+                <div
                   key={h.id}
-                  type="button"
                   className={`hotspot ${active ? 'is-on' : ''} ${hoverId === h.id ? 'is-hover' : ''}`}
                   style={{
                     left: `${h.x}%`,
@@ -147,12 +137,11 @@ export function SWMTesting() {
                   }}
                   title={h.label}
                   onMouseEnter={() => setHoverId(h.id)}
-                  onMouseLeave={() => { setHoverId(null); bindLeave(); }}
-                  {...restBind}
+                  onMouseLeave={() => setHoverId(null)}
                 >
                   {active && <span className="hotspot-glow" />}
                   {hoverId === h.id && <span className="hotspot-label">{h.label}</span>}
-                </button>
+                </div>
               );
             })}
           </div>
@@ -162,27 +151,27 @@ export function SWMTesting() {
       {/* ===== 下半：状态监控面板 ===== */}
       <section className="swm-monitors" aria-label="SWM input state">
         <MonitorPanel title="Gear" accent="#2fd5c3">
-          <GearMonitor gear={snap.gear} lever={snap.leverGear} />
+          <GearMonitor gear={view.gear} lever={view.leverGear} />
         </MonitorPanel>
 
         <MonitorPanel title="Turn Signal" accent="#2fd5c3">
-          <SimpleMonitor value={snap.turn} />
+          <SimpleMonitor value={view.turn ?? '—'} />
         </MonitorPanel>
 
         <MonitorPanel title="High Beam / Flash" accent="#2fd5c3">
-          <SimpleMonitor value={snap.beam} />
+          <SimpleMonitor value={view.beam ?? '—'} />
         </MonitorPanel>
 
         <MonitorPanel title="Front Wiper" accent="#2fd5c3">
-          <SimpleMonitor value={snap.frontWiper} />
+          <SimpleMonitor value={view.frontWiper ?? '—'} />
         </MonitorPanel>
 
         <MonitorPanel title="Rear Wiper" accent="#2fd5c3">
-          <SimpleMonitor value={snap.rearWiper} />
+          <SimpleMonitor value={view.rearWiper ?? '—'} />
         </MonitorPanel>
 
         <MonitorPanel title="Fog Light" accent="#2fd5c3">
-          <SimpleMonitor value={snap.fog ? 'on' : 'off'} />
+          <SimpleMonitor value={view.fog === null ? '—' : view.fog ? 'on' : 'off'} />
         </MonitorPanel>
       </section>
 
@@ -217,7 +206,7 @@ function MonitorPanel({
 function SimpleMonitor({ value }: { value: string }) {
   const colorMap: Record<string, string> = {
     P: '#f2b24c', R: '#ff6b6b', N: '#9fe9e0', D: '#7aa2ff',
-    off: '#5a6a7b', on: '#e8d96a',
+    off: '#5a6a7b', on: '#e8d96a', '—': '#5a6a7b',
     flash: '#7aa2ff', high: '#b5c6ff',
     left: '#ff8c42', right: '#ff8c42',
     intermittent: '#9fe9e0', wash: '#f2b24c',
@@ -234,20 +223,23 @@ function SimpleMonitor({ value }: { value: string }) {
   );
 }
 
-function GearMonitor({ gear, lever }: { gear: string; lever: string }) {
+function GearMonitor({ gear, lever }: { gear: string | null; lever: string | null }) {
   const gearColors: Record<string, string> = {
     P: '#f2b24c', R: '#ff6b6b', N: '#9fe9e0', D: '#7aa2ff',
   };
   const leverMap: Record<string, string> = {
     center: '—', up1: '↗ 1 detent', up2: '⇧ 2 detents', down1: '↘ 1 detent', down2: '⇩ 2 detents',
   };
-  const c = gearColors[gear] ?? '#fff';
+  const g = gear ?? '—';
+  const c = gearColors[g] ?? '#5a6a7b';
   return (
     <div className="gear-monitor">
-      <div key={gear} className="gear-big flash" style={{ color: c, textShadow: `0 0 20px ${c}77` }}>
-        {gear}
+      <div key={g} className="gear-big flash" style={{ color: c, textShadow: `0 0 20px ${c}77` }}>
+        {g}
       </div>
-      <div key={lever} className="gear-lever flash">Lever: {leverMap[lever]}</div>
+      <div key={lever ?? '—'} className="gear-lever flash">
+        Lever: {lever ? leverMap[lever] ?? '—' : '—'}
+      </div>
     </div>
   );
 }

@@ -6,7 +6,7 @@
  *   - 没导入时尝试加载随包发布在 public/dbc/<page>.dbc 的默认 DBC
  *   - 文件过大（localStorage 放不下）只在内存里用，并提示刷新后需重新导入
  *
- * 注意：这里只负责「拿到一份能用的 DBC」，解码/点亮在后续阶段接。
+ * 注意：这里只负责「拿到一份能用的 DBC」；SWM 页已用解码结果驱动监控面板。
  */
 import { parseDbc, type DbcDatabase } from './dbc';
 import { createFileStore, type ParsedFile, type RuntimeFileStore } from './fileStore';

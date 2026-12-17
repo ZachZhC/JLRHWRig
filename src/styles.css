@@ -1618,7 +1618,7 @@ button {
   padding: 0;
   border: none;
   background: transparent;
-  cursor: pointer;
+  cursor: default;
   border-radius: 50%;
   transition: background 0.15s ease;
   z-index: 2;
