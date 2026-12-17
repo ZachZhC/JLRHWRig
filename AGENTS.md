@@ -83,6 +83,11 @@ npm run preview  # 预览 dist/，http://localhost:4173
 
 `start-hmi.bat` 是给台架用的双击启动脚本（起 4173 预览 + 打开浏览器）。
 
+`start-hmi-once.bat`（2026-12-17 加）是电脑开机后的一键启动：先用健康接口判断 8080/4173，
+没起就分别拉起 BMCLI Web（带 `--project`、最小化窗口）和 4173 预览，等两者都就绪后
+用 Chrome 新窗口打开 `http://localhost:4173/`；桌面上的 `启动HMI.bat` 只是 `call` 这个脚本。
+两个被最小化的「BMCLI Web」「HMI server」窗口不能关，关掉等于停服务。
+
 **CWCM 页还需要 BMCLI Web 在跑**（LIN 链路的后端）：
 
 ```powershell
