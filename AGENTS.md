@@ -5,9 +5,9 @@
 > （SWM_A_MOTION1 NCR26Q1，`0x46 EVC_SWM_PR1_M1_10ms` 64 字节 CAN FD / 10 ms，500K+2M）；
 > `domain/dbc.ts` 增加 Intel/Motorola 信号解码，SWM 页 6 个监控面板改由真实 `0x46` 解码驱动
 > （Gear/Turn/HighBeam/FrontWiper/RearWiper/Fog），热区只反映状态不再模拟点击；未连接/未上报显示 `—`；
-> Config 默认 SWM 改到 CH2。**实测唤醒**：XL2 CH2 500K/2M 打开后总线全静默、发探测帧无 ACK 是模块在休眠；
-> 往 `0x5D6 M1_CAN_NodeSWM_NM` 发一帧 NM（`10 01 00 00 00 00 00 00`，CBV=0x10 active wakeup）
-> 后 <0.5 s 模块开始发 `0x46`/`0x3E0`/`0x3E1`，停发 NM 后数秒再次休眠；测试完记得 DELETE 通道）
+> Config 默认 SWM 改到 CH2。**实测唤醒+保活开关**：XL2 CH2 500K/2M 打开后总线全静默、发探测帧无 ACK 是模块在休眠；
+> SWM 页 `Connect` 后后台每 500 ms 发 NM（`0x5D6`，`10 01 00 00 00 00 00 00`，active wakeup），
+> 模块 <0.5 s 开始发 `0x46`/`0x3E0`/`0x3E1`；`Disconnect` 停发 NM 后数秒模块休眠、通道自动 DELETE）
 >
 > 2026-12-17（**Windows Testing 接真实 LIN（DRDSP 开关面板）**：`domain/windowLink.ts`
 > 让 XL2 当主节点（默认 Config CH4，`<UID>/3`），9.6 kbps / LIN 2.1 / **enhanced** / master；
@@ -375,15 +375,18 @@ class BenchStore {
 - 实物图热区用**百分比坐标**标定（相对图片宽高），不要写死 px。
 - 状态机在 `domain/swm.ts` / `domain/sws.ts`，UI 只读快照。
 - **SWM 已接真实 CAN FD（2026-12-17）**：Config 选 CH2（XL2 500K 仲裁 / 2M 数据），
-  Trace `Connect` 只监听不发送；SWM 页用 `domain/swm.ts::decodeSwmFrame` 逐帧解 `0x46`
+  Trace `Connect` 时 `canLink.ts` 在 SSE open 后每 500 ms 发一帧 NM 保活，`Disconnect`/连接失败时停发；
+  SWM 页用 `domain/swm.ts::decodeSwmFrame` 逐帧解 `0x46`
   （`EVC_SWM_PR1_M1_10ms`，64 字节，10 ms）驱动 6 个面板：`GSMDetentReq`→Gear/Lever、
   `DirectionIndSwitchPos2`→Turn Signal、`MainBeamSwitch_Safety`→High Beam/Flash、
   `WiperFrontCmd_Safety`→Front Wiper、`WiperRearCommand`→Rear Wiper、`FoglightRequest`→Fog Light；
   未连接/未收到帧/信号无效显示 `—`。实物图热区只显示光晕，不再模拟点击。
-- **SWM 唤醒（实测）**：模块休眠时 XL2 CH2 上完全无帧、发探测帧也无 ACK（`tec=127`）；
+- **SWM 唤醒（实测，2026-12-17 已做成开关）**：模块休眠时 XL2 CH2 上完全无帧、发探测帧也无 ACK（`tec=127`）；
   往 `0x5D6 M1_CAN_NodeSWM_NM` 发 AUTOSAR NM 帧（`10 01 00 00 00 00 00 00`，byte0 CBV=0x10 active wakeup，
-  byte1 source node id=0x01）后模块 <0.5 s 醒来，开始发 `0x46`（10 ms）、`0x3E0`/`0x3E1`（2 s）；
-  停发 NM 后数秒自动睡回去。测试唤醒期间通道要一直开着并监听，用完 DELETE 关掉。
+  byte1 source node id=0x01）后模块 <0.5 s 醒来，开始发 `0x46`（10 ms）、`0x3E0`/`0x3E1`（2 s）。
+  HMI 的 SWM `Connect` = 打开 CH2 + 每 500 ms 发 NM（Trace 里能看到 TX `0x5D6`）+ 监听解码；
+  `Disconnect` = 停发 NM + 断开 SSE + 释放通道。实测 Connect 后约 1 s 内 RX 增长、5 个开关面板从 `—` → `OFF`；
+  Disconnect 后 RX/TX 冻结、通道自动关闭，等待数秒再监听 CH2 为 0 帧（模块已休眠）。
   P 档在 DBC 里没有对应信号（`GSMDetentReq` 只有 U1/U2/Stable/D1/D2），所以 Gear 初始为 `—`。
 
 #### XL2 通道配置（Config 按钮，2026-12-17 起）

@@ -1,11 +1,13 @@
 /**
- * BMCLI CAN 链路（只订阅，不发送）
+ * BMCLI CAN 链路（只订阅；SWM 页连接期间额外周期发 NM 唤醒帧）
  *
  * 通道由页面按 Config 里的 XL2 配置自行打开：
  *   SWM / SWS / WDCM 各有一份独立的 CanLinkStore，可以各自指定 XL2 的 CAN 通道。
  *   1. 按页面配置解析物理选择器（<UID>/<port>），没开就 POST /channels 打开
  *   2. 订阅 SSE（/messages/stream?from=now）
  *   3. 把原始报文交给 Trace 显示
+ *   4. SWM 页连上后每 500 ms 发一帧 AUTOSAR NM（0x5D6，active wakeup）让模块保持唤醒；
+ *      Disconnect 时停发，模块数秒后自己休眠
  *
  * 通道租约（引用计数）：如果通道是页面打开的，最后一个用它的页面断开时才 DELETE；
  * 如果通道原本就是 BMCLI/命令行开的（或被别的页面共用），断开时不删。
@@ -19,6 +21,11 @@ const FLUSH_MS = 100;
 /** CAN 总线参数：与 .bmcli 里 steering-can / wdcm-can 的定义一致 */
 const CAN_BITRATE = '500K';
 const CAN_TERMINATION = '120';
+
+/** SWM 休眠唤醒：M1_CAN_NodeSWM_NM (0x5D6)，CBV=0x10 active wakeup + source node id 0x01 */
+const SWM_NM_ID = '0x5D6';
+const SWM_NM_DATA = '10 01 00 00 00 00 00 00';
+const SWM_NM_INTERVAL_MS = 500;
 
 export interface CanFrame {
   /** 递增序号，仅用于列表 key */
@@ -146,6 +153,8 @@ class CanLinkStore {
   private gen = 0;
   /** 当前这份订阅持有的通道租约 */
   private leaseSelector: string | null = null;
+  /** SWM 页连接期间的 NM 唤醒定时器 */
+  private nmTimer: number | null = null;
 
   constructor(private readonly page: CanLinkPage) {}
 
@@ -233,6 +242,7 @@ class CanLinkStore {
       if (this.es !== es) return;
       this.snap = { ...this.snap, status: 'open' };
       this.emit();
+      if (this.page === 'swm') this.startNmWake(resolved.selector);
     };
 
     es.onerror = () => {
@@ -296,7 +306,30 @@ class CanLinkStore {
     await this.connect();
   }
 
+  /** SWM 连接期间周期发 NM 唤醒帧；通道断开/SSE 失败时停发 */
+  private startNmWake(selector: string) {
+    if (this.nmTimer !== null) return;
+    const send = () => {
+      void api('/messages', {
+        method: 'POST',
+        body: JSON.stringify({ channel: selector, id: SWM_NM_ID, data: SWM_NM_DATA }),
+        timeoutMs: 2000,
+      }).catch(() => {
+        /* 单次唤醒帧失败不阻塞页面，下一拍自动重试 */
+      });
+    };
+    send();
+    this.nmTimer = window.setInterval(send, SWM_NM_INTERVAL_MS);
+  }
+
+  private stopNmWake() {
+    if (this.nmTimer === null) return;
+    window.clearInterval(this.nmTimer);
+    this.nmTimer = null;
+  }
+
   private closeStream() {
+    this.stopNmWake();
     if (this.es) {
       this.es.close();
       this.es = null;
