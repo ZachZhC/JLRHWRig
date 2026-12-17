@@ -10,7 +10,7 @@
  *   <UID>/<端口>，例如 420E2E51E234/2 = CH3。
  * 换一台 XL2 或换 USB 口后配置仍然按 CH 编号对上，不需要改这里。
  */
-export type Xl2TargetPage = 'swm' | 'sws' | 'cwcm' | 'wdcm';
+export type Xl2TargetPage = 'window' | 'swm' | 'sws' | 'cwcm' | 'wdcm';
 export type Xl2Bus = 'can' | 'lin';
 
 export interface Xl2ChannelInfo {
@@ -35,8 +35,9 @@ export interface Xl2TargetInfo {
   bus: Xl2Bus;
 }
 
-/** Config 弹窗里按页面顺序列出的四个 XL2 页面 */
+/** Config 弹窗里按页面顺序列出的 XL2 页面 */
 export const XL2_TARGETS: Xl2TargetInfo[] = [
+  { page: 'window', label: 'Windows Testing', bus: 'lin' },
   { page: 'swm', label: 'SWM Testing', bus: 'can' },
   { page: 'sws', label: 'SWS Testing', bus: 'can' },
   { page: 'cwcm', label: 'CWCM Testing', bus: 'lin' },
@@ -47,8 +48,9 @@ export type Xl2ChannelMap = Record<Xl2TargetPage, number>;
 
 const STORAGE_KEY = 'hmi.xl2-channels.v1';
 
-/** 默认：CWCM 沿用之前台架的 CH3，三个 CAN 页默认 CH1 */
+/** 默认：CWCM 沿用之前台架的 CH3，Windows 用 CH4，三个 CAN 页默认 CH1 */
 export const DEFAULT_XL2_CHANNELS: Xl2ChannelMap = {
+  window: 3,
   swm: 0,
   sws: 0,
   cwcm: 2,

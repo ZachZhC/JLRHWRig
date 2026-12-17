@@ -1,49 +1,41 @@
-import type { PointerEvent as ReactPointerEvent } from 'react';
 import { DOOR_META } from '../domain/doors';
-import type { Direction, DoorId, DoorSnapshot, InputSource } from '../domain/types';
-
-type Stage = 'manual' | 'auto';
+import type { DoorSnapshot } from '../domain/types';
 
 interface DoorPanelProps {
   door: DoorSnapshot;
-  onPress: (id: DoorId, dir: Direction, source: InputSource, stage: Stage) => void;
-  onRelease: (id: DoorId) => void;
+  /** 该车门是否有本页 LIN 链路上的输入（只有 RL / RR 有拨杆） */
+  available: boolean;
+  /** LIN 链路是否已连接 */
+  live: boolean;
 }
 
-export function DoorPanel({ door, onPress, onRelease }: DoorPanelProps) {
+export function DoorPanel({ door, available, live }: DoorPanelProps) {
   const meta = DOOR_META[door.id];
-  const closing = door.drive === 'UP';
-  const opening = door.drive === 'DOWN';
-  const stateLabel = door.moving ? (door.auto ? 'AUTO' : 'MAN') : 'IDLE';
-
-  // 手动档：按下运行，松开停止
-  const bindManual = (dir: Direction) => ({
-    onPointerDown: (event: ReactPointerEvent<HTMLButtonElement>) => {
-      event.preventDefault();
-      event.currentTarget.setPointerCapture(event.pointerId);
-      onPress(door.id, dir, 'SCREEN', 'manual');
-    },
-    onPointerUp: () => onRelease(door.id),
-    onPointerCancel: () => onRelease(door.id),
-    onLostPointerCapture: () => onRelease(door.id),
-  });
-
-  // 自动档：单击触发，持续到极限位
-  const bindAuto = (dir: Direction) => ({
-    onClick: () => onPress(door.id, dir, 'SCREEN', 'auto'),
-  });
+  const active = available && live;
+  const closing = active && door.drive === 'UP';
+  const opening = active && door.drive === 'DOWN';
+  const stateLabel = !available
+    ? 'NO SIGNAL'
+    : !live
+      ? 'NO LINK'
+      : door.moving
+        ? door.auto
+          ? 'AUTO'
+          : 'MAN'
+        : 'IDLE';
 
   return (
     <article
-      className={`door door-${door.id.toLowerCase()} ${door.moving ? 'is-moving' : ''}`}
+      className={`door door-${door.id.toLowerCase()} ${active && door.moving ? 'is-moving' : ''} ${
+        available ? '' : 'is-offline'
+      }`}
       aria-label={`${door.id} ${meta.name}`}
     >
       <div className="door-head">
         <span className="door-id">{door.id}</span>
         <span className="door-name">{meta.name}</span>
-        <span className="door-keys">
-          <kbd>{meta.keys[0]}</kbd>
-          <kbd>{meta.keys[1]}</kbd>
+        <span className="door-keys door-source">
+          {!available ? 'NO SIGNAL' : door.id === 'RL' ? 'ROCKER 1' : 'ROCKER 2'}
         </span>
       </div>
 
@@ -62,54 +54,34 @@ export function DoorPanel({ door, onPress, onRelease }: DoorPanelProps) {
 
         <div className="trim">
           <span className="handle" aria-hidden="true" />
-          <div className="rocker">
+          <div className="rocker" aria-hidden="true">
             <div className="rocker-row">
-              <button
-                type="button"
-                className={`rocker-btn ${closing && !door.auto ? 'is-active' : ''}`}
-                aria-label={`${meta.name} close window manual`}
-                {...bindManual('UP')}
-              >
+              <span className={`rocker-btn ${closing && !door.auto ? 'is-active' : ''}`}>
                 <span className="glyph">&#9650;</span>
                 <span className="stage-tag">M</span>
-              </button>
-              <button
-                type="button"
-                className={`rocker-btn ${closing && door.auto ? 'is-active' : ''}`}
-                aria-label={`${meta.name} close window auto`}
-                {...bindAuto('UP')}
-              >
+              </span>
+              <span className={`rocker-btn ${closing && door.auto ? 'is-active' : ''}`}>
                 <span className="glyph">&#9650;</span>
                 <span className="stage-tag">A</span>
-              </button>
+              </span>
             </div>
             <div className="rocker-row">
-              <button
-                type="button"
-                className={`rocker-btn ${opening && !door.auto ? 'is-active' : ''}`}
-                aria-label={`${meta.name} open window manual`}
-                {...bindManual('DOWN')}
-              >
+              <span className={`rocker-btn ${opening && !door.auto ? 'is-active' : ''}`}>
                 <span className="glyph">&#9660;</span>
                 <span className="stage-tag">M</span>
-              </button>
-              <button
-                type="button"
-                className={`rocker-btn ${opening && door.auto ? 'is-active' : ''}`}
-                aria-label={`${meta.name} open window auto`}
-                {...bindAuto('DOWN')}
-              >
+              </span>
+              <span className={`rocker-btn ${opening && door.auto ? 'is-active' : ''}`}>
                 <span className="glyph">&#9660;</span>
                 <span className="stage-tag">A</span>
-              </button>
+              </span>
             </div>
           </div>
         </div>
       </div>
 
       <div className="door-foot">
-        <span className="pos">{Math.round(door.position)}%</span>
-        <span className={`st ${door.moving ? 'is-moving' : ''}`}>{stateLabel}</span>
+        <span className="pos">{available && live ? `${Math.round(door.position)}%` : '—'}</span>
+        <span className={`st ${active && door.moving ? 'is-moving' : ''}`}>{stateLabel}</span>
       </div>
     </article>
   );

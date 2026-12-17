@@ -1,22 +1,32 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
-import type { BenchEvent } from '../domain/types';
 import { getLdfStore } from '../domain/ldfStore';
+import { windowLink } from '../domain/windowLink';
 import { TraceFileBar } from './TraceFileBar';
 
-/** Windows 页的 LIN Trace 用的 LDF（目前没有随包默认，导入后记住） */
+/** Windows 页的 LIN Trace：默认加载随包的 ldf/window.ldf（DRDM/DRDSP）。 */
 const ldf = getLdfStore('window');
 
 function formatTime(ts: number) {
   return new Date(ts).toLocaleTimeString('en-GB', { hour12: false });
 }
 
-export function EventLog({ events, onClear }: { events: BenchEvent[]; onClear: () => void }) {
+export function EventLog() {
+  const snap = useSyncExternalStore(windowLink.subscribe, windowLink.getSnapshot);
   const ldfSnap = useSyncExternalStore(ldf.subscribe, ldf.getSnapshot);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     ldf.init();
   }, []);
+
+  const emptyText =
+    snap.link === 'idle'
+      ? 'Not connected — press Connect to start polling'
+      : snap.link === 'connecting'
+        ? 'Opening XL2 LIN channel…'
+        : snap.link === 'error'
+          ? 'Link failed — check the channel config'
+          : 'Waiting for LIN frames…';
 
   return (
     <section className="card log">
@@ -31,7 +41,12 @@ export function EventLog({ events, onClear }: { events: BenchEvent[]; onClear: (
           >
             Input LDF
           </button>
-          <button type="button" className="ghost" onClick={onClear} disabled={events.length === 0}>
+          <button
+            type="button"
+            className="ghost"
+            onClick={() => windowLink.clearFrames()}
+            disabled={snap.frames.length === 0}
+          >
             Clear
           </button>
         </div>
@@ -57,14 +72,17 @@ export function EventLog({ events, onClear }: { events: BenchEvent[]; onClear: (
       />
 
       <ul className="log-list">
-        {events.length === 0 && <li className="log-empty">Waiting for switch input…</li>}
-        {events.map((event) => (
-          <li key={event.id} className={`log-item is-${event.tone}`}>
-            <span className="log-time">{formatTime(event.ts)}</span>
-            <span className="log-door">{event.door ?? 'SYS'}</span>
+        {snap.frames.length === 0 && <li className="log-empty">{emptyText}</li>}
+        {snap.frames.map((frame) => (
+          <li key={frame.key} className={`log-item is-${frame.tone}`}>
+            <span className="log-time">{formatTime(frame.ts)}</span>
+            <span className="log-door">{frame.dir}</span>
             <span className="log-body">
-              <span className="log-title">{event.title}</span>
-              {event.detail && <span className="log-detail">{event.detail}</span>}
+              <span className="log-title">
+                {frame.idText !== '—' ? `${frame.idText} ` : ''}
+                {frame.name}
+              </span>
+              {frame.detail && <span className="log-detail">{frame.detail}</span>}
             </span>
           </li>
         ))}

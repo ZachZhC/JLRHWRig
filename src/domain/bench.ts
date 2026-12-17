@@ -142,6 +142,21 @@ export class WindowBench {
     this.notify();
   }
 
+  /** 从 LIN 断开 / 取消自动运行时立即停止，不依赖按键松开事件 */
+  stop(id: DoorId) {
+    const door = this.doors[id];
+    if (!door.drive && !door.auto) return;
+    door.drive = null;
+    door.auto = false;
+    door.stopReason = 'INTERRUPTED';
+    door.lastRelease = null;
+    if (Math.abs(door.velocity) < 0.25) {
+      door.velocity = 0;
+      this.endSession(door, 'INTERRUPTED');
+    }
+    this.notify();
+  }
+
   clearEvents() {
     this.events = [];
     this.notify();

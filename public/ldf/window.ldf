@@ -1,0 +1,358 @@
+/* ************************************************************************** */
+/*                                                                            */
+/*  Description:   LIN Description file                                       */
+/*  System:        Superset_EVAC                                              */
+/*  Variant:       Superset                                                   */
+/*  Cluster:       LIN1_DRDM_DZM2                                             */
+/*  Master:        DRDM_LIN1_Ctrl                                             */
+/*  Generated at:  2023-12-13 21:34                                           */
+/*                                                                            */
+/* ************************************************************************** */
+
+LIN_description_file;
+LIN_protocol_version = "1.3";
+LIN_language_version = "1.3";
+LIN_speed = 9.6 kbps;
+
+Nodes {
+	Master: DRDM, 5.000 ms, 0.500 ms;
+	Slaves: ARHC, CED3, DRDSP, Virtual_TST_DRDM;
+}
+
+Diagnostic_addresses {
+	ARHC: 0x00;
+	CED3: 0x00;
+	DRDSP: 0x00;
+	Virtual_TST_DRDM: 0x00;
+}
+
+Signals {
+	AudioMuteDR_L: 1, 0, DRDSP, DRDM;
+	BacklightIntensity: 8, 0, DRDM, DRDSP;
+	BacklightStatus: 1, 0, DRDM, DRDSP;
+	CEDIFaultRD: 1, 0, CED3, DRDM;
+	CEDS_EOL_1: 64, { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 }, Virtual_TST_DRDM, CED3;
+	CEDS_EOL_2: 64, { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 }, CED3, Virtual_TST_DRDM;
+	CEDSBrightness: 6, 0, DRDM, CED3;
+	CEDSFlash: 2, 0, DRDM, CED3;
+	CEDSThreatRD: 2, 0, DRDM, CED3;
+	DiagnosticResB0: 8, 0, DRDSP, Virtual_TST_DRDM;
+	DiagnosticResB1: 8, 0, DRDSP, Virtual_TST_DRDM;
+	DiagnosticResB2: 8, 0, DRDSP, Virtual_TST_DRDM;
+	DiagnosticServiceReq: 3, 0, Virtual_TST_DRDM, DRDSP;
+	DiagnosticServiceRes: 3, 0, DRDSP, Virtual_TST_DRDM;
+	DR_SunRoofSwitchFitted: 1, 0, DRDM, DRDSP;
+	DZMLocation_A: 3, 0, DRDM, DRDSP;
+	FrameNumberRes: 3, 0, DRDSP, Virtual_TST_DRDM;
+	LeftChildLockStatus_A: 2, 0, DRDM, DRDSP;
+	PartNo: 32, { 0x00, 0x00, 0x00, 0x00 }, CED3, DRDM;
+	PartNoBlkNo: 3, 0, CED3, DRDM;
+	RDSeatSquabIncSw: 1, 0, DRDSP, DRDM;
+	RDSeatSquabRecSw: 1, 0, DRDSP, DRDM;
+	ReservedForEOLReq: 1, 0, Virtual_TST_DRDM, DRDSP;
+	ReservedForEOLRes: 1, 0, DRDSP, Virtual_TST_DRDM;
+	RightChildLockStatus_A: 2, 0, DRDM, DRDSP;
+	RockerSwitch1Req_a: 3, 0, DRDSP, DRDM;
+	RockerSwitch2Req_a: 3, 0, DRDSP, DRDM;
+	RockerSwitchPrtNo_a: 32, { 0x00, 0x00, 0x00, 0x00 }, DRDSP, DRDM;
+	RockerSwitchPrtNoBlkNo_a: 3, 0, DRDSP, DRDM;
+	SHM_ActualSeatHeatTemp: 8, 0, ARHC, DRDM;
+	SHM_ModeReq: 4, 0, DRDM, ARHC;
+	SHM_PWMStatus: 4, 0, ARHC, DRDM;
+	SHM_Status: 3, 0, ARHC, DRDM;
+	SHM_TargetTemp: 8, 0, DRDM, ARHC;
+	SunRoofFrBlindBtnReq_A_L: 1, 0, DRDSP, DRDM;
+	TaskLightRelaxBtnReq_A_L: 1, 0, DRDSP, DRDM;
+	TaskLightRelaxLEDStat_A: 1, 0, DRDM, DRDSP;
+	TaskLightRelaxLEDStat_B: 1, 0, DRDM, DRDSP;
+	TaskLightWorkBtnReq_A_L: 1, 0, DRDSP, DRDM;
+	TaskLightWorkLEDStat_A: 1, 0, DRDM, DRDSP;
+	TaskLightWorkLEDStat_B: 1, 0, DRDM, DRDSP;
+}
+
+
+Diagnostic_signals {
+	MasterReqB0: 8, 0;
+	MasterReqB1: 8, 0;
+	MasterReqB2: 8, 0;
+	MasterReqB3: 8, 0;
+	MasterReqB4: 8, 0;
+	MasterReqB5: 8, 0;
+	MasterReqB6: 8, 0;
+	MasterReqB7: 8, 0;
+	SlaveRespB0: 8, 0;
+	SlaveRespB1: 8, 0;
+	SlaveRespB2: 8, 0;
+	SlaveRespB3: 8, 0;
+	SlaveRespB4: 8, 0;
+	SlaveRespB5: 8, 0;
+	SlaveRespB6: 8, 0;
+	SlaveRespB7: 8, 0;
+}
+
+Frames {
+	ARM_SRD_Req: 0x05, DRDM, 4 {
+		SHM_ModeReq, 4;
+		SHM_TargetTemp, 8;
+	}
+	ARM_SRD_Res: 0x06, ARHC, 2 {
+		SHM_ActualSeatHeatTemp, 8;
+		SHM_PWMStatus, 3;
+		SHM_Status, 0;
+	}
+	CED3_Req_A: 0x2E, DRDM, 8 {
+		CEDSBrightness, 0;
+		CEDSFlash, 6;
+		CEDSThreatRD, 8;
+	}
+	CED3_Res_A: 0x08, CED3, 8 {
+		CEDIFaultRD, 0;
+	}
+	CEDS_EOL_1: 0x3A, Virtual_TST_DRDM, 8 {
+		CEDS_EOL_1, 0;
+	}
+	CEDS_EOL_2: 0x3B, CED3, 8 {
+		CEDS_EOL_2, 0;
+	}
+	CEDS_Res_B: 0x2A, CED3, 8 {
+		PartNo, 32;
+		PartNoBlkNo, 24;
+	}
+	DDSP_Req_B: 0x30, DRDM, 8 {
+		BacklightIntensity, 40;
+		BacklightStatus, 37;
+	}
+	DRDSP_Req_A: 0x26, DRDM, 4 {
+		BacklightIntensity, 0;
+		BacklightStatus, 31;
+		DR_SunRoofSwitchFitted, 15;
+		DZMLocation_A, 12;
+		LeftChildLockStatus_A, 16;
+		RightChildLockStatus_A, 18;
+		TaskLightRelaxLEDStat_A, 24;
+		TaskLightRelaxLEDStat_B, 25;
+		TaskLightWorkLEDStat_A, 26;
+		TaskLightWorkLEDStat_B, 27;
+	}
+	DRDSP_Res_A: 0x20, DRDSP, 4 {
+		AudioMuteDR_L, 14;
+		RDSeatSquabIncSw, 5;
+		RDSeatSquabRecSw, 4;
+		RockerSwitch1Req_a, 8;
+		RockerSwitch2Req_a, 11;
+		SunRoofFrBlindBtnReq_A_L, 15;
+		TaskLightRelaxBtnReq_A_L, 7;
+		TaskLightWorkBtnReq_A_L, 6;
+	}
+	DRDSP_Res_B: 0x24, DRDSP, 8 {
+		RockerSwitchPrtNo_a, 0;
+		RockerSwitchPrtNoBlkNo_a, 32;
+	}
+	DSP_EOL_Res: 0x1B, DRDSP, 4 {
+		DiagnosticResB0, 8;
+		DiagnosticResB1, 16;
+		DiagnosticResB2, 24;
+		DiagnosticServiceRes, 0;
+		FrameNumberRes, 4;
+		ReservedForEOLRes, 7;
+	}
+	DSP_EOLR_Req: 0x1A, Virtual_TST_DRDM, 1 {
+		DiagnosticServiceReq, 0;
+		ReservedForEOLReq, 7;
+	}
+}
+
+Diagnostic_frames {
+	MasterReq: 60 {
+		MasterReqB0, 0;
+		MasterReqB1, 8;
+		MasterReqB2, 16;
+		MasterReqB3, 24;
+		MasterReqB4, 32;
+		MasterReqB5, 40;
+		MasterReqB6, 48;
+		MasterReqB7, 56;
+	}
+	SlaveResp: 61 {
+		SlaveRespB0, 0;
+		SlaveRespB1, 8;
+		SlaveRespB2, 16;
+		SlaveRespB3, 24;
+		SlaveRespB4, 32;
+		SlaveRespB5, 40;
+		SlaveRespB6, 48;
+		SlaveRespB7, 56;
+	}
+}
+
+Schedule_tables {
+	Diagnostic_L1 {
+		SlaveResp delay 20.000 ms;
+		MasterReq delay 20.000 ms;
+	}
+	DRDM_L1_M1 {
+		DRDSP_Req_A delay 20.000 ms;
+		CED3_Req_A delay 20.000 ms;
+		DRDSP_Res_A delay 15.000 ms;
+		ARM_SRD_Req delay 15.000 ms;
+		DDSP_Req_B delay 20.000 ms;
+		DRDSP_Res_A delay 15.000 ms;
+		CED3_Res_A delay 20.000 ms;
+		ARM_SRD_Res delay 15.000 ms;
+		DRDSP_Res_A delay 15.000 ms;
+	}
+	GoToSleep_L1 {
+		MasterReq delay 20.000 ms;
+	}
+	Part_No_L1 {
+		DRDSP_Res_B delay 20.000 ms;
+		CEDS_Res_B delay 20.000 ms;
+	}
+}
+
+Signal_encoding_types {
+	BacklightIntensity {
+		physical_value, 0, 254, 0.3937, 0.0, "Backlight Intensity %";
+		logical_value, 255, "Fault condition Present";
+	}
+	BacklightStatus {
+		logical_value, 0, "Backlight is Off";
+		logical_value, 1, "Backlight is On";
+	}
+	BoolStatus {
+		logical_value, 0, "Inactive / OFF";
+		logical_value, 1, "Active / ON";
+	}
+	ButtonReleasaed_Pressed_coding {
+		logical_value, 0, "Button Released";
+		logical_value, 1, "Button Pressed";
+	}
+	CEDIFaultStatusCoding {
+		logical_value, 0, "FALSE";
+		logical_value, 1, "TRUE";
+	}
+	CEDSBrightnessCoding {
+		physical_value, 0, 63, 1.5873015, 0.0, "percent";
+	}
+	CEDSFlashCoding {
+		logical_value, 0, "1 Hz";
+		logical_value, 1, "2 Hz";
+		logical_value, 2, "4 Hz";
+		logical_value, 3, "8 Hz";
+	}
+	CEDSThreatCoding {
+		logical_value, 0, "INITIAL";
+		logical_value, 1, "OFF";
+		logical_value, 2, "FLASH";
+		logical_value, 3, "STATIC";
+	}
+	ChildLockStatusCoding {
+		logical_value, 0, "Unlocked";
+		logical_value, 1, "Locked";
+		logical_value, 2, "Error";
+		logical_value, 3, "Ignore";
+	}
+	DZMLocationCoding {
+		logical_value, 0, "Ignore (Init)";
+		logical_value, 1, "Front Left";
+		logical_value, 2, "Front right";
+		logical_value, 3, "Rear Left";
+		logical_value, 4, "Rear Right";
+		logical_value, 5, "Not Used";
+		logical_value, 6, "Not Used";
+		logical_value, 7, "Error";
+	}
+	HtdArmRestTempCoding {
+		physical_value, 0, 255, 1.0, 0.0, "";
+	}
+	linear_1 {
+		physical_value, 0, 1, 1.0, 0.0, "";
+	}
+	linear_3 {
+		physical_value, 0, 7, 1.0, 0.0, "";
+	}
+	linear_8 {
+		physical_value, 0, 255, 1.0, 0.0, "";
+	}
+	NotFittedFittedCoding {
+		logical_value, 0, "Not Fitted";
+		logical_value, 1, "Fitted";
+	}
+	PWMStatusCoding {
+		logical_value, 0, "Normal Operation";
+		logical_value, 1, "Power Limited to 0-9% PWM";
+		logical_value, 2, "Power Limited to 10-19% PWM";
+		logical_value, 3, "Power Limited to 20-29% PWM";
+		logical_value, 4, "Power Limited to 30-39% PWM";
+		logical_value, 5, "Power Limited to 40-49% PWM";
+		logical_value, 6, "Power Limited to 50-59% PWM";
+		logical_value, 7, "Power Limited to 60-69% PWM";
+		logical_value, 8, "Power Limited to 70-79% PWM";
+		logical_value, 9, "Power Limited to 80-89% PWM";
+		logical_value, 10, "Power Limited to 90-99% PWM";
+	}
+	RockerSwitchCoding {
+		logical_value, 0, "Off";
+		logical_value, 1, "Up";
+		logical_value, 2, "Auto Up";
+		logical_value, 3, "Down";
+		logical_value, 4, "Auto Down";
+		physical_value, 5, 7, 1.0, 0.0, "Not used";
+	}
+	RockerSwitchPrtNoBlkNoCoding {
+		physical_value, 0, 5, 1.0, 0.0, "Block Identifier for rear seat switchpack HW Part No.";
+		logical_value, 6, "Unused";
+		logical_value, 7, "Error";
+	}
+	SHM_ModeReqCoding {
+		logical_value, 0, "Turn Seat Heating Off";
+		logical_value, 1, "Set Temperature";
+		logical_value, 2, "Reset Error Latch";
+		logical_value, 3, "Limit Power";
+		logical_value, 4, "Not Used4";
+		logical_value, 5, "Not Used5";
+		logical_value, 6, "Set Temperature High Resolution";
+		physical_value, 7, 15, 1.0, 0.0, "Not Used";
+	}
+	SHM_StatusCoding {
+		logical_value, 0, "Heater Element Inactive - No Failure";
+		logical_value, 1, "Heater Element Active - No Failure";
+		logical_value, 2, "Heater Element Failure";
+		logical_value, 3, "Heater Thermistor Failure";
+		logical_value, 4, "Output Driver Circuit Overheat Failure";
+		logical_value, 5, "LIN Communication Timeout";
+		logical_value, 6, "Other Failure";
+		logical_value, 7, "Fatal Error";
+	}
+	TaskLightLEDStatCoding {
+		logical_value, 0, "Telltale Off";
+		logical_value, 1, "Telltale On";
+	}
+}
+
+Signal_representation {
+	BacklightIntensity : BacklightIntensity;
+	BacklightStatus : BacklightStatus;
+	BoolStatus : RDSeatSquabIncSw, RDSeatSquabRecSw;
+	ButtonReleasaed_Pressed_coding : AudioMuteDR_L, SunRoofFrBlindBtnReq_A_L, TaskLightRelaxBtnReq_A_L,
+		TaskLightWorkBtnReq_A_L;
+	CEDIFaultStatusCoding : CEDIFaultRD;
+	CEDSBrightnessCoding : CEDSBrightness;
+	CEDSFlashCoding : CEDSFlash;
+	CEDSThreatCoding : CEDSThreatRD;
+	ChildLockStatusCoding : LeftChildLockStatus_A, RightChildLockStatus_A;
+	DZMLocationCoding : DZMLocation_A;
+	HtdArmRestTempCoding : SHM_ActualSeatHeatTemp, SHM_TargetTemp;
+	linear_1 : ReservedForEOLReq, ReservedForEOLRes;
+	linear_3 : DiagnosticServiceReq, DiagnosticServiceRes, FrameNumberRes, PartNoBlkNo;
+	linear_8 : DiagnosticResB0, DiagnosticResB1, DiagnosticResB2;
+	NotFittedFittedCoding : DR_SunRoofSwitchFitted;
+	PWMStatusCoding : SHM_PWMStatus;
+	RockerSwitchCoding : RockerSwitch1Req_a, RockerSwitch2Req_a;
+	RockerSwitchPrtNoBlkNoCoding : RockerSwitchPrtNoBlkNo_a;
+	SHM_ModeReqCoding : SHM_ModeReq;
+	SHM_StatusCoding : SHM_Status;
+	TaskLightLEDStatCoding : TaskLightRelaxLEDStat_A, TaskLightRelaxLEDStat_B, TaskLightWorkLEDStat_A,
+		TaskLightWorkLEDStat_B;
+}
+

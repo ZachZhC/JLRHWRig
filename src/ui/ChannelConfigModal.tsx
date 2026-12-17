@@ -13,6 +13,7 @@ import {
   type Xl2TargetPage,
 } from '../domain/channelConfig';
 import { cwcmLink } from '../domain/cwcmLink';
+import { windowLink } from '../domain/windowLink';
 import { getCanLink } from '../domain/canLink';
 
 interface ChannelConfigModalProps {
@@ -48,6 +49,7 @@ export function ChannelConfigModal({ onClose }: ChannelConfigModalProps) {
     // 已连接的页面按新通道断开重连；未连接的页面保持不动，等用户点 Connect
     for (const page of changed) {
       if (page === 'cwcm') void cwcmLink.applyConfigChange();
+      else if (page === 'window') void windowLink.applyConfigChange();
       else void getCanLink(page).applyConfigChange();
     }
   };
@@ -125,7 +127,8 @@ export function ChannelConfigModal({ onClose }: ChannelConfigModalProps) {
         <div className="cfg-note">
           CH1 / CH2 are CAN FD, CH3 / CH4 are LIN — incompatible channels are disabled.
           <br />
-          Windows Testing (local simulation) and WCCM-BT Testing (USB serial) do not use XL2.
+          WCCM-BT Testing uses USB serial and does not use XL2. Windows and CWCM are both LIN
+          masters — give them separate channels (defaults: CWCM CH3, Windows CH4).
         </div>
 
         <div className="cfg-note">

@@ -1,9 +1,17 @@
 # AGENTS.md — JLR 硬件测试台架 HMI 开发说明
 
 > 本文件是**写给接手的 AI / 开发者**的交接文档。请先完整读一遍再动代码。
-> 最后更新：2026-12-17（**顶部 Config 替代 SIM INPUT**：每个测试页指定 XL2 通道 ——
+> 最后更新：2026-12-17（**Windows Testing 接真实 LIN（DRDSP 开关面板）**：`domain/windowLink.ts`
+> 让 XL2 当主节点（默认 Config CH4，`<UID>/3`），9.6 kbps / LIN 2.1 / **enhanced** / master；
+> 周期发 `0x26 DRDSP_Req_A`、读 `0x20 DRDSP_Res_A`（两个摇窗拨杆 → RL/RR）、连上后轮询 `0x24`
+> 读 6 块零件号（实测 `V8E2-14D340-CB`）；`0x26` 可控制两条背光条（BacklightStatus/Intensity 实测亮）；
+> 四门图保留，但只有 RL/RR 有真实拨杆输入（FL/FR 显示 NO SIGNAL），位置由拨杆请求跟踪、页面注明无电机反馈；
+> 右侧新增 `DRDSP Switch Panel` 卡片（连接/零件号/拨杆/背光）与真实 LIN Trace，默认 LDF 放入 `public/ldf/window.ldf`。
+> 实测坑：LDF 写 LIN 1.3/classic，但实物返回 enhanced checksum，按 1.3/classic 会 protocol-error）
+>
+> 2026-12-17（**顶部 Config 替代 SIM INPUT**：每个测试页指定 XL2 通道 ——
 > `domain/channelConfig.ts` + `ui/ChannelConfigModal.tsx`，映射存 localStorage `hmi.xl2-channels.v1`
-> （默认 SWM/SWS/WDCM→CH1、CWCM→CH3），物理选择器由 `GET /devices` 的 UID 拼成 `<UID>/<port>`；
+> （默认 Windows→CH4、SWM/SWS/WDCM→CH1、CWCM→CH3），物理选择器由 `GET /devices` 的 UID 拼成 `<UID>/<port>`；
 > 弹窗列出全部 4 路、不兼容总线置灰（CH1/CH2=CAN FD，CH3/CH4=LIN）；三个 CAN 页拆成各自独立的
 > `CanLinkStore` 并改为页面自己 open/DELETE（带租约），`POST /channels` 的 CAN 仲裁参数名是
 > `nominal_bitrate`（`bitrate` 仅 LIN）；CWCM 不再查 `/bench` 解析，直接用 Config 的选择器；
@@ -51,7 +59,7 @@
 
 车轮测试台架（Hardware Test Rig）的人机界面（HMI）。深色工业风仪表盘，
 用一台屏幕模拟真实车上的多个控制模块，用于台架联调与演示。
-后续会接入树莓派 GPIO / LIN / CAN 真实硬件（目前 WCCM-BT 的蓝牙链路、CWCM 的 LIN 链路已接真实模块，其余仍为前端模拟）。
+后续会接入树莓派 GPIO / CAN 真实硬件（目前 WCCM-BT 的蓝牙链路、CWCM 与 Windows 的 LIN 链路已接真实模块，其余三位仍为前端模拟或未接信号）。
 
 顶部品牌：`DP-Hardware Team Rig · Test Version v0`，右侧有 `Config` 按钮（XL2 通道配置弹窗）与时钟。
 
@@ -59,10 +67,10 @@
 
 | Tab key | 页面 | 内容 | 状态 |
 |---|---|---|---|
-| `window` | Windows Testing | 四门车窗（FL/FR/RL/RR）+ 中央车辆俯视图 + LIN Trace | 已完成 |
+| `window` | Windows Testing | 四门车窗（FL/FR/RL/RR）+ 中央车辆俯视图 + DRDSP 开关面板 + 真实 LIN Trace | 已接真实 LIN（DRDSP：两个拨杆 + 背光条） |
 | `swm` | SWM Testing | 方向盘模块（Steering Wheel Module）实物图 + 6 个监控面板 + CAN Trace | 已完成 |
 | `sws` | SWS Testing | 左右拨杆开关（Steering Wheel Switch）双实物图 + LED 光条 + 监控面板 + CAN Trace | 已完成 |
-| `cwcm` | CWCM Testing | 中央有线充电模块实物图 + LIN15 真实收发（充电=通讯/休眠）+ LIN Trace | 已接真实 LIN（等 XL2 绑口） |
+| `cwcm` | CWCM Testing | 中央有线充电模块实物图 + LIN15 真实收发（充电=通讯/休眠）+ LIN Trace | 已接真实 LIN（XL2 CH3） |
 | `btaudio` | WCCM-BT Testing | WCCM 蓝牙耳机音频：4 条 UAC 音轨（=4 个 Zone）+ **浏览器真实出声的下行播放** + 全局 ANC/限幅器 + 真实 CDC Trace | 已接真实模块（无任何模拟） |
 | `wdcm` | WDCM Testing | 无线充电模块实物图 + NFC 感应动画 + 充电档位 + Phone As Key | 前端已完成，等 CAN 信号 |
 
@@ -229,6 +237,7 @@ src/
     cwcm.ts            CWCM/WCCM 的 LIN15 编解码唯一目录：0x26 打包、0x27 解析与零件号/序列号分块拼接
     channelConfig.ts   XL2 通道配置：页面→CH 端口映射（localStorage `hmi.xl2-channels.v1`）、/devices 查 UID、解析物理选择器 `<UID>/<port>`
     cwcmLink.ts        CWCM LIN 链路（BMCLI Web）：按 Config 选择器开主通道、充电开关（唤醒脉冲 / 70 ms 周期 / 0x3C 休眠）、Trace 快照
+    windowLink.ts      Windows LIN 链路（BMCLI Web，模拟 DRDM 主节点）：9.6k/LIN 2.1/enhanced，周期 0x26 + 读 0x20、连上轮询 0x24 拼零件号、拨杆解码与背光状态
     canLink.ts         CAN 链路（BMCLI Web）：每页独立 store（swm/sws/wdcm）、按 Config 选择器 open/DELETE（带租约）、SSE 订阅原始帧、200 帧缓冲 + 100 ms 批量通知
     dbc.ts             DBC 解析：BO_/SG_/VAL_，Intel/Motorola、有符号、factor/offset；mux、SG_MUL_VAL_、
                        CAN FD（VFrameFormat）、SIG_VALTYPE_ 都会进警告；坏行不静默丢
@@ -241,8 +250,9 @@ src/
   ui/
     TopBar.tsx         Tab 定义 + Config 按钮 + 时钟（新增页面先改这里）
     ChannelConfigModal.tsx  XL2 通道配置弹窗（Config 按钮打开）：设备状态 / 每页通道下拉 / 保存后重连
-    WindowPage.tsx     车窗页（含键盘映射）
-    DoorPanel.tsx      单个车门（玻璃动画 + 2×2 摇窗开关）
+    WindowPage.tsx     车窗页：订阅 windowLink，把真实拨杆状态（RL=Rockers1，RR=Rockers2）转成 DoorPanel 动作
+    DoorPanel.tsx      单个车门（玻璃动画 + 2×2 遥测摇窗指示；无可控输入，FL/FR 显示 NO SIGNAL）
+    DrdspPanel.tsx     Windows 右侧 DRDSP Switch Panel 卡片：连接 / 通道 / 零件号 / 拨杆 / 背光
     CarFigure.tsx      中央车辆俯视图（只是一个 <img> + 文字）
     SWMTesting.tsx     方向盘页
     SWSTesting.tsx     拨杆页
@@ -251,11 +261,11 @@ src/
     CWCMTesting.tsx    中央有线充电页（LIN Trace 头栏带 Input LDF）
     BTAudioTesting.tsx 蓝牙耳机音频页
     WDCMTesting.tsx    无线充电页（实物图 + NFC 动画 + 档位/Phone As Key，状态暂用 useState；CAN Trace 与 DBC 导入已接）
-    EventLog.tsx       车窗页 LIN Trace 面板（头栏带 Input LDF，紧凑自检条）
+    EventLog.tsx       车窗页 LIN Trace：直接显示 windowLink 真实帧（TX 0x26 / RX 0x20 / 0x24 / SYS），头栏带 Input LDF，紧凑自检条
     Telemetry.tsx      车窗页右侧状态条
 deploy/                台架部署脚本（Windows / 树莓派 kiosk）
 public/dbc/            默认 DBC 投放口：swm.dbc / sws.dbc / wdcm.dbc（改完刷新即可，不用重新构建）
-public/ldf/            默认 LDF 投放口：cwcm.ldf（用户提供的 BCMA LIN15 LDF；window.ldf 未提供）
+public/ldf/            默认 LDF 投放口：cwcm.ldf（BCMA LIN15）、window.ldf（DRDM/DRDSP LIN1，用户提供的 NCR23Q4 LDF）
 ```
 
 ---
@@ -320,20 +330,27 @@ class BenchStore {
 
 ## 7. 功能细节与业务语义
 
-### Windows Testing（`domain/bench.ts`）
+### Windows Testing（`domain/bench.ts` + `domain/windowLink.ts` + `ui/DrdspPanel.tsx`）
 
-- 玻璃位置 `position`：`0 = 全开（玻璃在最下）`，`100 = 全关（升到顶）`。
-- 开关是 **2×2 两段式**：`M`（手动）+ `A`（自动），UP 关窗 / DOWN 开窗。
-  `press(id, dir, source, stage)`，`stage = 'manual' | 'auto'`。
-- 自动模式中途再次按压 = **停止**（符合真实车安全策略），不是反向。
-- `DoorSnapshot.drive` 是"输入方向"，`moving` 是"物理运动（含惯性减速）"。
-  **按键高亮只能用 `drive`**，用 `moving` 会在减速阶段错误闪亮。
-- 键盘：`Q/W/E/R` = UP，`A/S/D/F` = DOWN，按住 `Shift` = 自动档。
-  **每个页面的键盘监听都要先判断 `activeTab`**，否则跨页误触发。
-- 右侧 LIN Trace（`ui/EventLog.tsx`）头栏有 `Input LDF`（2026-11-27）：按页存
-  `hmi.ldf.v1.window`，**没有默认 LDF**（等用户提供 `public/ldf/window.ldf`）；
-  自检条是窄列压缩形态，只报 帧/信号/警告数。这里记录的仍是**前端状态机事件**
-  （按开关产生的事件），LDF 尚未参与解码。
+- **真实链路（2026-12-17）**：接的是后排开关面板 **DRDSP**（JLR 料号 `V8E2-14D340-CB`，实物只有
+  两个摇窗拨杆 + 两条背光条），由 XL2 当主节点模拟 DRDM（默认 Config CH4 = `420E2E51E234/3`）。
+- **实测协议与 LDF 不同**：LDF 写 LIN 1.3 / classic，但实物按 **enhanced checksum** 应答，用 1.3+classic
+  会 `protocol-error`；`windowLink` 固定按 `9.6 kbps / lin_version 2.1 / checksum enhanced / pullup 1k /
+  power off / mode master` 打开（参数集中在文件顶部常量）。
+- 轮询调度：每 100 ms 发 `0x26 DRDSP_Req_A`（4 字节，`BacklightIntensity` + `DZMLocation=3 Rear Left` +
+  `BacklightStatus` bit31）再读 `0x20 DRDSP_Res_A`（4 字节）；连上后额外轮询 `0x24 DRDSP_Res_B`
+  直到 6 个块（块号在 byte4 bits0-2）收齐，拼成完整零件号（4 字节 ASCII/块，NUL 忽略）。
+- 拨杆解码：`0x20` byte1 bits0-2 = `RockerSwitch1Req_a` → **RL（左拨杆=左后窗）**，
+  bits3-5 = `RockerSwitch2Req_a` → **RR（右拨杆=右后窗）**；`0/Off, 1/Up, 2/Auto Up, 3/Down, 4/Auto Down`。
+  `WindowPage` 只在该值变化时调用 `bench.press/release`；反向拨动先 `bench.stop()` 再按新方向；
+  LIN 断开时停止后门运动。FL/FR 不在这两个拨杆上，页面显示 `NO SIGNAL`，**没有键盘/屏幕模拟输入**。
+- 背光实测可亮：`BacklightStatus=1` + `BacklightIntensity=254`（0x26 `FE 30 00 80`）点亮两条塑料背光条；
+  右侧卡片提供 ON/OFF 与 0–254 滑条（连上后下个周期生效）。
+- 位置语义不变：`position` `0 = 全开`，`100 = 全关`；自动模式松手保持；自动中途反向拨动 = 停止当前自动再走新方向。
+  位置是**由真实拨杆请求跟踪出来的**（DRDSP 不回报电机位置），页面 `Window Status` 卡片已写明。
+- 右侧 `DRDSP Switch Panel` 卡片显示 Link / Channel / Part No / 两个拨杆当前请求 / 背光控制；
+  `LIN Trace`（`ui/EventLog.tsx`）显示真实 `0x26` TX、`0x20` RX、`0x24` 块和系统事件（新帧置顶），
+  顶部 `Input LDF` 默认载入 `public/ldf/window.ldf`（按页存 `hmi.ldf.v1.window`）。
 
 ### SWM / SWS
 
@@ -343,17 +360,18 @@ class BenchStore {
 #### XL2 通道配置（Config 按钮，2026-12-17 起）
 
 - 顶栏右上角 `Config` 按钮（原 `SIM INPUT` chip 改的）打开 `ui/ChannelConfigModal.tsx`。
-- 页面与总线映射在 `domain/channelConfig.ts` 的 `XL2_TARGETS`：SWM / SWS / WDCM = CAN，
-  CWCM = LIN；`XL2_CHANNELS` 固定 CH1/CH2 = CAN FD（端口 0/1）、CH3/CH4 = LIN（端口 2/3）。
-- localStorage 只存 CH 端口号（key `hmi.xl2-channels.v1`），默认 `{swm:0, sws:0, cwcm:2, wdcm:0}`
-  （CH1 / CH1 / CH3 / CH1）；`sanitizeMap` 会把总线类型不符的值回退默认。
+- 页面与总线映射在 `domain/channelConfig.ts` 的 `XL2_TARGETS`：Windows / CWCM = LIN，
+  SWM / SWS / WDCM = CAN；`XL2_CHANNELS` 固定 CH1/CH2 = CAN FD（端口 0/1）、CH3/CH4 = LIN（端口 2/3）。
+- localStorage 只存 CH 端口号（key `hmi.xl2-channels.v1`），默认 `{window:3, swm:0, sws:0, cwcm:2, wdcm:0}`
+  （Windows CH4 / CWCM CH3 / 三个 CAN 页 CH1）；`sanitizeMap` 会把总线类型不符的值回退默认。
+  Windows 与 CWCM 都是 LIN 主节点，需分配不同通道（默认已错开 CH4 / CH3）。
 - 物理选择器由 `GET /api/v1/devices` 取当前 XL2 的 UID 后拼成 `<UID>/<port>`（当前
   `420E2E51E234`，CH3 = `420E2E51E234/2`）；换 XL2 或换 USB 口不用改配置。`/devices` 没识别到 XL2
   或 BMCLI 不可达时 `resolve()` 返回 null，页面显示 `XL2 not detected — check the USB connection`
   并禁用 Connect。`refreshDevice()` 会显示 product / SN / UID / FW（弹窗里的 Refresh）。
 - 弹窗列出全部 4 个通道，总线类型不兼容的 `<option>` 直接 `disabled` 置灰（CAN 页只能选 CH1/CH2，
   LIN 页只能选 CH3/CH4）；每行右侧显示预览选择器。
-- Windows Testing（本地仿真）与 WCCM-BT Testing（USB 串口）不走 XL2，只在弹窗底部文字说明。
+- 只有 WCCM-BT Testing（USB 串口）不走 XL2，在弹窗底部文字说明；Windows 页现在走 XL2 LIN。
 - 保存后只有**配置发生变化的页面**会被通知：若该页当前正在连接/已连接则断开并按新通道重连
   （未连接的页面不动，等用户点 Connect）；CWCM 原来在充电会在重连后恢复充电。
 
@@ -390,9 +408,9 @@ class BenchStore {
 
 - Windows 页（`ui/EventLog.tsx`）与 CWCM 页（`ui/CWCMTesting.tsx`）的 LIN Trace 头栏都有 `Input LDF`，
   按页存 localStorage（`hmi.ldf.v1.window` / `hmi.ldf.v1.cwcm`），互不串。
-- **CWCM 有默认**：`public/ldf/cwcm.ldf`（用户提供的 BCMA_A_LIN15 LDF，只随包发布，不写进代码）。
+- **默认 LDF**：CWCM = `public/ldf/cwcm.ldf`（BCMA_A_LIN15），Windows = `public/ldf/window.ldf`
+  （用户提供的 DRDM/DRDSP LIN1 NCR23Q4 LDF，只随包发布，不写进代码）。
   没导入过就显示它，自检条标 `(default)`；导入过的优先，清掉 localStorage 就回到默认。
-- **Windows 页暂无默认 LDF**（`public/ldf/window.ldf` 没提供），没导入时显示 `No LDF`。
 - 自检条与 DBC 共用：`domain/fileStore.ts` 管文件生命周期，`ui/TraceFileBar.tsx` 管显示
   （CWCM 用常规形态、Windows 右侧窄列用 `compact` 形态）。载入后报 `N frames · M signals` + 警告数。
 - 解析在 `domain/ldf.ts`：Nodes / Signals / **Diagnostic_signals**（只有 名称,位数,初始值）/
@@ -402,8 +420,9 @@ class BenchStore {
   文件里出现的不支持段（Event_triggered / Sporadic / Composite）。`cwcm.ldf` 正常只报 1 条：
   16 个 `Diag*_L15` 信号不参与任何帧（LDF 原样如此，不是解析问题）。
 - 导入失败（0 帧）保留上一份能用的 LDF，只显示失败原因；默认文件解析失败静默保持 `No LDF`。
-- **目前只载入不解码**：CWCM 的 0x26/0x27 收发行为完全没变（仍按 `domain/cwcm.ts` 的固定布局），
-  LDF 只是把描述文件载进来，信号解码/Trace 行内展开是后续阶段。
+- **LDF 目前只载入不参与编解码**：CWCM 的 0x26/0x27 仍按 `domain/cwcm.ts` 固定布局，
+  Windows 的 0x26/0x20/0x24 仍按 `domain/windowLink.ts` 固定布局（LDF 写 1.3/classic 与实际不符，
+  字段位置已验证）；LDF 只做描述文件载入与自检，行内解码展开是后续阶段。
 
 ### CWCM（`ui/CWCMTesting.tsx` + `domain/cwcm.ts` + `domain/cwcmLink.ts`）
 
@@ -741,7 +760,9 @@ USB 输出口：下方中间 3 个 + 右下 1 个，共 4 个，**不可单独�
 
 - [ ] **默认 DBC**：用户后续提供，放 `public/dbc/swm.dbc` / `sws.dbc` / `wdcm.dbc`（页面没导入过时用它们）。
       收到前页面显示 `No DBC`，不点亮任何键
-- [ ] **Windows 页默认 LDF**：`public/ldf/window.ldf` 还没提供；收到前页面显示 `No LDF`（CWCM 已有默认 `cwcm.ldf`）
+- [x] **Windows 页默认 LDF**：`public/ldf/window.ldf` 已放入（DRDM/DRDSP LIN1 NCR23Q4）；实际编解码在 `windowLink.ts` 固定实现
+- [x] **Windows LIN 真机联调（2026-12-17）**：DRDSP 从节点实测 `V8E2-14D340-CB`、两个拨杆请求、背光条点亮
+  （`0x26 FE 30 00 80`）；注意实物是 enhanced checksum（LDF 写 classic），已按 LIN 2.1/enhanced 通信
 - [ ] **SWS/SWM 点亮（Stage 2）**：用导入的 DBC 解码 → 信号值 → 映射表（信号名+取值 → 热区），
       超时全灭、发错键亮另一键（WDCM 的点亮也随这一阶段一起上）
 - [ ] WDCM 接真实 CAN 信号：充电档位（25W/15W/5W/0）下发、NFC 检测触发、FOD 异物检测上报、Phone As Key 握手判定
@@ -769,7 +790,7 @@ USB 输出口：下方中间 3 个 + 右下 1 个，共 4 个，**不可单独�
       （LDF 已在页面上载入：0x21–0x27 + 0x3C/0x3D，17 帧 / 97 信号，`domain/ldf.ts` 已解析出
       factor/offset/枚举，差信号解码 + 行内展开 + 信号监视表）；
       进阶可选：用 BMCLI `/messages/stream`（SSE，硬件时戳 + gap 事件）替代现在的软件时戳同步事务
-- [x] **XL2 已到（2026-12-17）**：页面通道改由顶栏 Config 选择（默认 SWM/SWS/WDCM→CH1、CWCM→CH3），
+- [x] **XL2 已到（2026-12-17）**：页面通道改由顶栏 Config 选择（默认 Windows→CH4、SWM/SWS/WDCM→CH1、CWCM→CH3），
       物理选择器用 `/devices` 的 UID 动态拼；`.bmcli` 里的逻辑网绑定只保留给命令行工具使用
       （Pi 上还需要时再 `bmcli bench init --network=... --channel=<SN/port>`）
-- [ ] 接真实硬件：树莓派 GPIO（Windows）、CAN 收发（LIN 已走 XL2 方案）
+- [ ] 接真实硬件：树莓派 GPIO（若还有其它节点需要）、CAN 收发（LIN 已走 XL2 方案）
