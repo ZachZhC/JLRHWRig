@@ -4,7 +4,7 @@
 > 最后更新：2026-12-17（**Windows Testing 接真实 LIN（DRDSP 开关面板）**：`domain/windowLink.ts`
 > 让 XL2 当主节点（默认 Config CH4，`<UID>/3`），9.6 kbps / LIN 2.1 / **enhanced** / master；
 > 周期发 `0x26 DRDSP_Req_A`、读 `0x20 DRDSP_Res_A`（两个摇窗拨杆 → RL/RR）、连上后轮询 `0x24`
-> 读 6 块零件号（实测 `V8E2-14D340-CB`）；`0x26` 可控制两条背光条（BacklightStatus/Intensity 实测亮）；
+> 读 6 块零件号（实测 `V8E2-14D340-CB`）；**已知问题：背光 ON/OFF 与亮度暂未生效**（详见 §7/§12，待换模块前先搁置）；
 > 四门图保留，但只有 RL/RR 有真实拨杆输入（FL/FR 显示 NO SIGNAL），位置由拨杆请求跟踪、页面注明无电机反馈；
 > 右侧新增 `DRDSP Switch Panel` 卡片（连接/零件号/拨杆/背光）与真实 LIN Trace，默认 LDF 放入 `public/ldf/window.ldf`。
 > 实测坑：LDF 写 LIN 1.3/classic，但实物返回 enhanced checksum，按 1.3/classic 会 protocol-error）
@@ -344,8 +344,18 @@ class BenchStore {
   bits3-5 = `RockerSwitch2Req_a` → **RR（右拨杆=右后窗）**；`0/Off, 1/Up, 2/Auto Up, 3/Down, 4/Auto Down`。
   `WindowPage` 只在该值变化时调用 `bench.press/release`；反向拨动先 `bench.stop()` 再按新方向；
   LIN 断开时停止后门运动。FL/FR 不在这两个拨杆上，页面显示 `NO SIGNAL`，**没有键盘/屏幕模拟输入**。
-- 背光实测可亮：`BacklightStatus=1` + `BacklightIntensity=254`（0x26 `FE 30 00 80`）点亮两条塑料背光条；
-  右侧卡片提供 ON/OFF 与 0–254 滑条（连上后下个周期生效）。
+- 右侧卡片提供背光 ON/OFF 与 0–254 滑条（连上后下个周期生效），但 **2026-12-17 真机测试未通过，暂未解决（挂起）**：
+  用户现象是「ON 能亮、OFF 关不掉、滑条拉 0 亮度无变化」。受控测试（XL2 直发 CH4）结论：
+  - 断开连接约几秒后模块休眠，背光熄灭；断电冷启动无总线也保持熄灭 → 模块 LED 不是硬件常亮／不响应唤醒；
+  - 只发 `0x20` 轮询、不发 `0x26`：背光保持熄灭；
+  - 发 `0x26` + `0x20` 轮询时，测试过的 payload（`FE 30 00 00`、`80 30 00 00`、`FE 30 00 80`、`00 30 00 80`、
+    `00 30 00 00`）全部亮着；纯 `0x26` 不发 `0x20` 时似乎不生效（模块可能未完成唤醒/未进入响应态）；
+  - 仅发 25 帧全零 `0x30 DDSP_Req_B` 也未熄灭；`0x26` 帧的 checksum 已核对为 BMCLI 标准 enhanced
+    （带 end-around carry，和模块 `0x20`/`0x24` 应答一致），模块 `0x20`/`0x24` 应答一直正常；
+  - LDF 为 NCR23Q4，实物 ESIS 是 NCR26Q4（DRDSP_A 新增了 `PLockStatusLED`/`RDLockStatusLED` 等信号），
+    怀疑实物固件/新版 LDF 的 `0x26` 位布局与旧 LDF 不一致，或背光由其他帧/引脚控制；
+    全零 `0x26` 对照测试尚未拿到观察结果，后续换回该模块时优先确认这一步并设法拿到 NCR26Q4 LIN LDF。
+  已用 `windowLink.ts` 固定按 LDF 编码（`encodeReq`），分析见上；暂无代码改动。
 - 位置语义不变：`position` `0 = 全开`，`100 = 全关`；自动模式松手保持；自动中途反向拨动 = 停止当前自动再走新方向。
   位置是**由真实拨杆请求跟踪出来的**（DRDSP 不回报电机位置），页面 `Window Status` 卡片已写明。
 - 右侧 `DRDSP Switch Panel` 卡片显示 Link / Channel / Part No / 两个拨杆当前请求 / 背光控制；
@@ -761,8 +771,11 @@ USB 输出口：下方中间 3 个 + 右下 1 个，共 4 个，**不可单独�
 - [ ] **默认 DBC**：用户后续提供，放 `public/dbc/swm.dbc` / `sws.dbc` / `wdcm.dbc`（页面没导入过时用它们）。
       收到前页面显示 `No DBC`，不点亮任何键
 - [x] **Windows 页默认 LDF**：`public/ldf/window.ldf` 已放入（DRDM/DRDSP LIN1 NCR23Q4）；实际编解码在 `windowLink.ts` 固定实现
-- [x] **Windows LIN 真机联调（2026-12-17）**：DRDSP 从节点实测 `V8E2-14D340-CB`、两个拨杆请求、背光条点亮
-  （`0x26 FE 30 00 80`）；注意实物是 enhanced checksum（LDF 写 classic），已按 LIN 2.1/enhanced 通信
+- [x] **Windows LIN 真机联调（2026-12-17）**：DRDSP 从节点实测 `V8E2-14D340-CB`、两个拨杆请求；
+  注意实物是 enhanced checksum（LDF 写 classic），已按 LIN 2.1/enhanced 通信
+- [ ] **Windows 背光控制未解决（2026-12-17 挂起，用户先换其他模块）**：ON/OFF 与亮度不生效
+  （详见 §7 Windows Testing）。已排除独立唤醒/休眠与 checksum 问题；下一步：全零 `0x26` 对照、`DZM=4`、
+  补 `0x30` 周期帧、确认实物是否 NCR26Q4 版新 LDF 位布局
 - [ ] **SWS/SWM 点亮（Stage 2）**：用导入的 DBC 解码 → 信号值 → 映射表（信号名+取值 → 热区），
       超时全灭、发错键亮另一键（WDCM 的点亮也随这一阶段一起上）
 - [ ] WDCM 接真实 CAN 信号：充电档位（25W/15W/5W/0）下发、NFC 检测触发、FOD 异物检测上报、Phone As Key 握手判定
