@@ -177,6 +177,9 @@ BMCLI 已在运行但没托管 HMI 时，kiosk 会 `web stop` 后带 `--web-root
 `~/.config/autostart/rig-kiosk.desktop`（Exec 指向 kiosk.sh）；系统里 lightdm 已配
 `autologin-user=jlr`，所以开机直接进桌面并全屏拉起 HMI。验证方法：`sudo systemctl restart lightdm`
 后等 ~35 s，`pgrep -af kiosk.sh` 有进程、屏幕上是 HMI。
+**退出全屏快捷键（2026-12-17）**：Chromium 改为 `--app=<URL> --start-fullscreen`（不再用 `--kiosk`），
+开机仍无地址栏全屏，但 **F11 可以退出/恢复全屏**（`--kiosk` 会屏蔽 F11，Wayfire 下 `Ctrl+Alt+F2` 也无效）。
+实机用 xdotool 验证过 F11 能在全屏与窗口之间来回切换。
 **2026-11-30 16:18 已做过真正的整机重启**：开机 6 分钟后 `rig-bt-nap` active、`btnap0`
 拿到 `169.254.44.1/16`、kiosk.sh + Chromium 自动起、`http://127.0.0.1:8080/` 返回
 `JLR Hardware Test Rig HMI`、`/api/v1/health` 正常（0 通道）、屏幕全屏 HMI —— 整条链路无人操作跑通。
