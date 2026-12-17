@@ -1,7 +1,12 @@
 # AGENTS.md — JLR 硬件测试台架 HMI 开发说明
 
 > 本文件是**写给接手的 AI / 开发者**的交接文档。请先完整读一遍再动代码。
-> 最后更新：2026-12-17（**SWM 面板显示延迟优化**：`canLink` 新增逐帧回调 `subscribeFrames`，
+> 最后更新：2026-12-17（**SWM 档杆快速拨动卡滞优化**：0x46 仍逐帧立即解码，但 React `setState`
+> 用 `requestAnimationFrame` 合并，每显示帧最多渲染一次最新值（状态机顺序不丢）；
+> `CanTrace` 整体 `memo`，面板值变化不再带动 200 行 Trace 重新 reconcile；
+> `value-flash` 动画去掉软件渲染昂贵的 `filter: brightness`，改 opacity/transform 并缩短到 0.22s）
+>
+> 2026-12-17（**SWM 面板显示延迟优化**：`canLink` 新增逐帧回调 `subscribeFrames`，
 > `SWMTesting` 改为 SSE 收到的 `0x46` 立即解码，且只在面板值变化时才 `setState`；页面不再订阅整份
 > Trace 快照（只订阅 `status` 字符串），Trace 批量刷新 100ms→200ms、`FrameRow` 加 `memo`，
 > 大幅减少树莓派上 200 行 Trace 高频重渲染和整页重绘；实测 BMCLI SSE 自身有 ~60-70ms 突发批量到达，
@@ -412,6 +417,8 @@ class BenchStore {
   已改为 `canLink.subscribeFrames` 逐帧回调里直接解码 `0x46`，值变化才触发一次小范围 React 更新；
   `SWMTesting` 只订阅 `status` 字符串，Trace 单独 200 ms 批量刷新 + `FrameRow` memo。
   面板最终延迟 ≈ BMCLI 突发到达延迟 + 一次 React 渲染，不要再把面板解码挂回 `link.frames` 批量刷新。
+  快速拨动档杆时一帧 SSE 突发里会有多次 detent 变化：解码按顺序更新 `snapRef`，但 `setState` 用 rAF
+  合并为每显示帧一次；`CanTrace` 整体 `memo`；闪烁动画不要再用 `filter: brightness`（树莓派软件渲染很贵）。
 
 #### XL2 通道配置（Config 按钮，2026-12-17 起）
 

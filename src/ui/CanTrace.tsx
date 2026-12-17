@@ -43,7 +43,8 @@ const FrameRow = memo(function FrameRow({ f }: { f: CanFrame }) {
   );
 });
 
-export function CanTrace({ page }: { page: DbcPage }) {
+/** memo：父页面（如 SWM 面板状态频繁变化）重渲染时不带动 200 行 Trace 重新 reconcile */
+export const CanTrace = memo(function CanTrace({ page }: { page: DbcPage }) {
   const link = getCanLink(page);
   const s = useSyncExternalStore(link.subscribe, link.getSnapshot);
   const cfg = useSyncExternalStore(channelConfig.subscribe, channelConfig.getSnapshot);
@@ -142,4 +143,4 @@ export function CanTrace({ page }: { page: DbcPage }) {
       </div>
     </div>
   );
-}
+});

@@ -95,6 +95,7 @@ export function SWMTesting() {
   const dbc = useSyncExternalStore(dbcStore.subscribe, dbcStore.getSnapshot);
   const [snap, setSnap] = useState<SWMSnapshot>(EMPTY_SWM_SNAPSHOT);
   const snapRef = useRef(snap);
+  const rafRef = useRef<number | null>(null);
   const [hoverId, setHoverId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -108,15 +109,20 @@ export function SWMTesting() {
     setSnap(EMPTY_SWM_SNAPSHOT);
   }, [status]);
 
-  // 0x46 帧到达即解码（不经过 Trace 的批量缓冲）；只有面板值真的变化才触发 React 渲染
+  // 0x46 帧到达即解码（不经过 Trace 的批量缓冲）；所有帧都按顺序更新状态机，
+  // 但 React 渲染合并到每帧最多一次（rAF），快速拨动档杆时不会堆积多次整页重渲染造成卡滞。
   useEffect(() => {
     const db = dbc.data;
     if (!db) return;
     const apply = (data: string) => {
       const next = decodeSwmFrame(db, data, snapRef.current);
-      if (!sameSwmSnapshot(next, snapRef.current)) {
-        snapRef.current = next;
-        setSnap(next);
+      if (sameSwmSnapshot(next, snapRef.current)) return;
+      snapRef.current = next;
+      if (rafRef.current === null) {
+        rafRef.current = window.requestAnimationFrame(() => {
+          rafRef.current = null;
+          setSnap(snapRef.current);
+        });
       }
     };
     const unsubscribe = canLink.subscribeFrames((f) => {
@@ -132,7 +138,13 @@ export function SWMTesting() {
         .sort((a, b) => a.seq - b.seq)
         .forEach((f) => apply(f.data));
     }
-    return unsubscribe;
+    return () => {
+      unsubscribe();
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    };
   }, [dbc.data]);
 
   // 断开/未上报时显示 —
