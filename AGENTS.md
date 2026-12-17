@@ -1,7 +1,13 @@
 # AGENTS.md — JLR 硬件测试台架 HMI 开发说明
 
 > 本文件是**写给接手的 AI / 开发者**的交接文档。请先完整读一遍再动代码。
-> 最后更新：2026-12-17（**SWM 接真实 CAN FD + DBC 解码**：默认 `public/dbc/swm.dbc`
+> 最后更新：2026-12-17（**树莓派 kiosk 支持 F11 退出全屏并保持窗口模式**：`deploy/kiosk.sh`
+> 改用 `--app="$APP_URL" --start-fullscreen`（原来的 `--kiosk` 会屏蔽 F11），开机仍无地址栏全屏；
+> 实测 F11 退出后窗口模式持续保持（几何监视无变化），再按 F11 恢复全屏；另加 `flock`
+> 单实例看门狗 + 启动时清理残留的 rig-kiosk profile Chromium，避免重复启动叠出多个窗口
+> （按 F11 只退掉最上层窗口，后面还压着一个全屏窗口，看起来像"退出后又自动全屏"））
+>
+> 2026-12-17（**SWM 接真实 CAN FD + DBC 解码**：默认 `public/dbc/swm.dbc`
 > （SWM_A_MOTION1 NCR26Q1，`0x46 EVC_SWM_PR1_M1_10ms` 64 字节 CAN FD / 10 ms，500K+2M）；
 > `domain/dbc.ts` 增加 Intel/Motorola 信号解码，SWM 页 6 个监控面板改由真实 `0x46` 解码驱动
 > （Gear/Turn/HighBeam/FrontWiper/RearWiper/Fog），热区只反映状态不再模拟点击；未连接/未上报显示 `—`；
@@ -185,6 +191,11 @@ BMCLI 已在运行但没托管 HMI 时，kiosk 会 `web stop` 后带 `--web-root
 后端会 SEGV（`status=11/SEGV`，日志只剩 `close object N: 无效的参数`）；旧的
 `--use-gl=angle --ignore-gpu-blocklist` 是 X11/BCM 时代参数，在 Bookworm 上同样会崩，已删除。
 kiosk 也给 Chromium 固定了 `--user-data-dir=~/.cache/rig-kiosk`。
+**全屏与 F11（2026-12-17 实测）**：Chromium 用 `--app="$APP_URL" --start-fullscreen` 启动（不要用
+`--kiosk`，它会屏蔽 F11）；开机全屏无地址栏，F11 退出全屏后保持窗口模式不自动恢复，再按 F11 切回全屏。
+`kiosk.sh` 用 `/tmp/rig-kiosk.lock` + `flock -n` 保证只有一个看门狗实例，并在启动时 pkill 残留的
+rig-kiosk profile Chromium —— 否则叠出两个全屏窗口时按 F11 只退掉最上层，看起来像"退出后过一会儿又自动全屏"。
+注意：退出全屏后不要用 Alt+F4 关窗口，看门狗会 2 秒后重新拉起全屏 Chromium。
 台架屏是 **DSI-1 720×1280、transform 270**（等效 1280×720），HMI 1:1 铺满。
 远程截图用 `grim`（构建里 jpeg 支持关闭）：`grim a.png && convert a.png -resize 1024x -quality 65 a.jpg`
 再把几十 KB 的 jpg 拉下来；**别直接传几百 KB 的原图**——PAN 在大流量下会断。

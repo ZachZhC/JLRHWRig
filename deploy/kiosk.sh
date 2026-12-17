@@ -76,6 +76,19 @@ echo "[kiosk] 访问地址: $APP_URL"
 # --- X11 会话下关闭屏幕休眠 ---
 command -v xset >/dev/null 2>&1 && xset s off -dpms 2>/dev/null || true
 
+# --- 单实例看门狗：避免重复启动 kiosk.sh 叠出多个 Chromium 窗口 ---
+# 多窗口时按 F11 只退掉最上层窗口，后面还叠着一个全屏窗口，看起来像"退出后过一会又自动全屏"。
+LOCK_FILE="/tmp/rig-kiosk.lock"
+exec 9>"$LOCK_FILE"
+if ! flock -n 9; then
+  echo "[kiosk] 已有 kiosk.sh 在运行，退出" >&2
+  exit 0
+fi
+
+# 清掉上次残留的同一 profile 的 Chromium，保证只有一个全屏窗口
+pkill -f "chromium-browser.*--user-data-dir=${HOME}/.cache/rig-kiosk" 2>/dev/null || true
+sleep 1
+
 # --- 主循环：HTTP 服务 + 浏览器全屏，退出 2s 后重启 ---
 while true; do
   if [ "$USE_BMCLI" -ne 1 ]; then
@@ -87,13 +100,17 @@ while true; do
 
   # 树莓派 Bookworm（Wayfire）上用 Chromium 自带 Wayland 后端会 SEGV（2026-11-30 实测），
   # 强制走 XWayland；旧的 --use-gl=angle/--ignore-gpu-blocklist 在 Bookworm 上会直接崩，不要再加回来。
+  # 用 --app + --start-fullscreen 而不是 --kiosk：开机同样全屏且无地址栏，
+  # 但 F11 可以退出/恢复全屏（--kiosk 会屏蔽 F11）。
+  # 9>&- 关闭看门狗锁的 fd，避免 Chromium 继承锁导致 kiosk.sh 重启时误判已有实例。
   "$BROWSER" \
-    --kiosk --noerrdialogs --disable-infobars \
+    --app="$APP_URL" --start-fullscreen \
+    9>&- \
+    --noerrdialogs --disable-infobars \
     --disable-session-crashed-bubble --hide-crash-restore-bubble \
     --no-first-run --no-default-browser-check --password-store=basic \
     --disable-pinch --overscroll-history-navigation=0 \
     --ozone-platform=x11 \
-    --user-data-dir="${HOME}/.cache/rig-kiosk" \
-    "$APP_URL"
+    --user-data-dir="${HOME}/.cache/rig-kiosk"
   sleep 2
 done
