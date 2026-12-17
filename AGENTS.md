@@ -387,7 +387,8 @@ class BenchStore {
   HMI 的 SWM `Connect` = 打开 CH2 + 每 500 ms 发 NM（Trace 里能看到 TX `0x5D6`）+ 监听解码；
   `Disconnect` = 停发 NM + 断开 SSE + 释放通道。实测 Connect 后约 1 s 内 RX 增长、5 个开关面板从 `—` → `OFF`；
   Disconnect 后 RX/TX 冻结、通道自动关闭，等待数秒再监听 CH2 为 0 帧（模块已休眠）。
-  P 档在 DBC 里没有对应信号（`GSMDetentReq` 只有 U1/U2/Stable/D1/D2），所以 Gear 初始为 `—`。
+  P 档在 DBC 里没有对应信号（`GSMDetentReq` 只有 U1/U2/Stable/D1/D2）：用户 2026-12-17 已确认
+  **P 档是硬线信号，不走 CAN**，所以 Gear 初始为 `—` 属正常，不需要补 P 档 CAN 信号。
 
 #### XL2 通道配置（Config 按钮，2026-12-17 起）
 
