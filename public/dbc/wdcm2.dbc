@@ -1,0 +1,190 @@
+VERSION "WDCM"
+
+
+NS_ : 
+	NS_DESC_
+	CM_
+	BA_DEF_
+	BA_
+	VAL_
+	CAT_DEF_
+	CAT_
+	FILTER
+	BA_DEF_DEF_
+	EV_DATA_
+	ENVVAR_DATA_
+	SGTYPE_
+	SGTYPE_VAL_
+	BA_DEF_SGTYPE_
+	BA_SGTYPE_
+	SIG_TYPE_REF_
+	VAL_TABLE_
+	SIG_GROUP_
+	SIG_VALTYPE_
+	SIGTYPE_VALTYPE_
+	BO_TX_BU_
+	BA_DEF_REL_
+	BA_REL_
+	BA_DEF_DEF_REL_
+	BU_SG_REL_
+	BU_EV_REL_
+	BU_BO_REL_
+	SG_MUL_VAL_
+
+BS_:
+
+BU_: WDCM
+
+
+BO_ 85 EVC_WDCM_LCom_REQ2_SH: 64 WDCM
+ SG_ WDCM_LCom_CANPDU_SHAKA : 7|512@0+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 291 EVC_WDCM_SP1_SH: 64 WDCM
+ SG_ IntContlessDevDetails : 1|2@0+ (1,0) [0|3] "" Vector__XXX
+ SG_ IntContlessDevDetails_UB : 4|1@0+ (1,0) [0|1] "" Vector__XXX
+ SG_ NFCPollingControlAck : 10|3@0+ (1,0) [0|7] "" Vector__XXX
+ SG_ NFCPollingControlAck_UB : 5|1@0+ (1,0) [0|1] "" Vector__XXX
+
+BO_ 1533 SHAKA_CAN_NodeWDCM_NM: 8 WDCM
+ SG_ SHAKA_CAN_WDCM_NM_PDU : 7|64@0+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 1807 TST_PhysicalRespWDCM_SHAKA: 64 WDCM
+ SG_ TST_PhysicalRespWDCM_D_PDU : 7|512@0+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 160 EVC_BCMA_PR1_SK_40ms: 64 Vector__XXX
+ SG_ CarMode : 55|4@0+ (1,0) [0|15] ""  WDCM
+ SG_ SOTAPrepRequest : 73|2@0+ (1,0) [0|3] ""  WDCM
+
+BO_ 80 EVC_PKCM_LCom_REQ1_SK: 64 Vector__XXX
+ SG_ PKCM_LCom1_CANPDU_SHAKA : 7|512@0+ (1,0) [0|0] ""  WDCM
+
+BO_ 112 EVC_PKCM_PR1_SK_20ms: 64 Vector__XXX
+ SG_ CCCVehicleIdentifier : 56|64@1+ (1,0) [0|18446744073709551615] ""  WDCM
+ SG_ PaaKSystemStatus : 54|3@0+ (1,0) [0|7] ""  WDCM
+
+BO_ 289 EVC_PKCM_SP1_SK: 64 Vector__XXX
+ SG_ IntNFCTearDwnAndReset : 206|1@0+ (1,0) [0|1] ""  WDCM
+ SG_ IntNFCTearDwnAndReset_UB : 207|1@0+ (1,0) [0|1] ""  WDCM
+ SG_ NFCPollingControl : 115|3@0+ (1,0) [0|7] ""  WDCM
+ SG_ NFCPollingControl_UB : 116|1@0+ (1,0) [0|1] ""  WDCM
+ SG_ NFCPollingControlTargeted : 90|3@0+ (1,0) [0|7] ""  WDCM
+ SG_ UID : 0|80@1+ (1,0) [0|1208925819614629174706175] ""  WDCM
+ SG_ UIDLength : 87|8@0+ (1,0) [0|255] ""  WDCM
+ SG_ NFCPollingTargetedGp_UB : 127|1@0+ (1,0) [0|1] ""  WDCM
+
+BO_ 1438 SHAKA_CAN_NodeBCMA_NM: 8 Vector__XXX
+ SG_ SHAKA_CAN_BCMA_NM_PDU : 7|64@0+ (1,0) [0|0] ""  WDCM
+
+BO_ 2015 TST_FunctionalReq_SHAKA: 8 Vector__XXX
+ SG_ TST_FunctionalReq_SHAKA_PDU : 7|64@0+ (1,0) [0|0] ""  WDCM
+
+BO_ 1799 TST_PhysicalReqWDCM_SHAKA: 64 Vector__XXX
+ SG_ TST_PhysicalReqWDCM_D_PDU : 7|512@0+ (1,0) [0|0] ""  WDCM
+
+
+
+
+CM_ BU_ WDCM "Wireless Device Charger Module";
+CM_ SG_ 291 IntContlessDevDetails "Signal providing communication status with presented device";
+CM_ SG_ 291 NFCPollingControlAck "Signal from WDCM to acknowledge polling rate change";
+CM_ SG_ 160 CarMode "Information about which Carmode the vehicle is in i.e. Normal, factory etc.
+";
+CM_ SG_ 160 SOTAPrepRequest "Request to start preparing subscribing modules for a SOTA installation event";
+CM_ SG_ 112 CCCVehicleIdentifier "Vehicle Identifier from PKCM";
+CM_ SG_ 112 PaaKSystemStatus "The paing status of the particular device";
+CM_ SG_ 289 IntNFCTearDwnAndReset "Signal requesting termination of NFC comms with presented device";
+CM_ SG_ 289 NFCPollingControl "Signal used to set polling rate for Owner pairing and Start Authorisation requests via WDCM";
+CM_ SG_ 289 NFCPollingControlTargeted "Signal used to set polling rate for Owner pairing and Start Authorisation requests via WDCM";
+CM_ SG_ 289 UID "Contains the target address for a specified NFC card to be read. When all bytes are 'FF' no card is specified and any available card will be read.";
+CM_ SG_ 289 UIDLength "Describes the length (in bytes) of the UID, which could be 4, 7 or 10 bytes.If length is '00' no card is specified and any available card will be read.";
+BA_DEF_  "BaudRateCANFD" FLOAT 1000.0 10000000.0;
+BA_DEF_  "Baudrate" FLOAT 1000.0 1000000.0;
+BA_DEF_  "BusType" STRING ;
+BA_DEF_  "DBName" STRING ;
+BA_DEF_  "ProtocolType" STRING ;
+BA_DEF_ BU_  "NmAsrNode" ENUM  "No","Yes";
+BA_DEF_ BU_  "NmAsrNodeIdentifier" INT 0 255;
+BA_DEF_ BO_  "CANFD_BRS" ENUM  "0","1";
+BA_DEF_ BO_  "GenMsgCycleTime" FLOAT 0.0 300000.0;
+BA_DEF_ BO_  "GenMsgCycleTimeFast" FLOAT 0.0 300000.0;
+BA_DEF_ BO_  "GenMsgDelayTime" FLOAT 0.0 300000.0;
+BA_DEF_ BO_  "GenMsgNrOfRepetition" INT 0 100000;
+BA_DEF_ BO_  "GenMsgSendType" ENUM  "cyclic","spontaneous","cyclicIfActive","spontaneousWithDelay","cyclicAndSpontaneous","cyclicAndSpontaneousWithDelay","IfActive","NoMsgSendType";
+BA_DEF_ BO_  "GenMsgStartDelayTime" FLOAT 0.0 300000.0;
+BA_DEF_ BO_  "VFrameFormat" ENUM  "StandardCAN","ExtendedCAN","reserved","J1939PG","reserved","reserved","reserved","reserved","reserved","reserved","reserved","reserved","reserved","reserved","StandardCAN_FD","ExtendedCAN_FD";
+BA_DEF_ SG_  "GenSigSendType" ENUM  "Cyclic","OnWrite","OnWriteWithRepetition","OnChange","OnChangeWithRepetition","IfActive","IfActiveWithRepetition","NoSigSendType";
+BA_DEF_ SG_  "GenSigStartValue" FLOAT -1.7976931348623157e+308 1.8446744073709552e+19;
+BA_DEF_DEF_  "BusType" "";
+BA_DEF_DEF_  "DBName" "";
+BA_DEF_DEF_  "ProtocolType" "";
+BA_DEF_DEF_  "NmAsrNode" "No";
+BA_DEF_DEF_  "NmAsrNodeIdentifier" 0;
+BA_DEF_DEF_  "CANFD_BRS" "1";
+BA_DEF_DEF_  "GenMsgNrOfRepetition" 0;
+BA_DEF_DEF_  "VFrameFormat" "J1939PG";
+BA_DEF_DEF_  "GenSigSendType" "Cyclic";
+BA_DEF_DEF_  "GenSigStartValue" 0.0;
+BA_ "BaudRateCANFD" 2000000.0;
+BA_ "Baudrate" 500000.0;
+BA_ "BusType" "CAN FD";
+BA_ "DBName" "WDCM_SHAKA_Ctrl";
+BA_ "ProtocolType" "CAN";
+BA_ "NmAsrNode" BU_ WDCM 1;
+BA_ "NmAsrNodeIdentifier" BU_ WDCM 253;
+BA_ "GenMsgDelayTime" BO_ 85 0.0;
+BA_ "GenMsgSendType" BO_ 85 1;
+BA_ "VFrameFormat" BO_ 85 14;
+BA_ "GenMsgDelayTime" BO_ 291 10.0;
+BA_ "GenMsgSendType" BO_ 291 1;
+BA_ "VFrameFormat" BO_ 291 14;
+BA_ "GenSigSendType" SG_ 291 IntContlessDevDetails 1;
+BA_ "GenSigSendType" SG_ 291 NFCPollingControlAck 1;
+BA_ "GenMsgDelayTime" BO_ 1533 500.0;
+BA_ "GenMsgSendType" BO_ 1533 1;
+BA_ "VFrameFormat" BO_ 1533 0;
+BA_ "GenMsgDelayTime" BO_ 1807 0.0;
+BA_ "GenMsgSendType" BO_ 1807 1;
+BA_ "VFrameFormat" BO_ 1807 14;
+BA_ "GenMsgCycleTime" BO_ 160 40.0;
+BA_ "GenMsgSendType" BO_ 160 0;
+BA_ "GenMsgStartDelayTime" BO_ 160 0.0;
+BA_ "VFrameFormat" BO_ 160 14;
+BA_ "GenSigSendType" SG_ 160 CarMode 0;
+BA_ "GenSigSendType" SG_ 160 SOTAPrepRequest 0;
+BA_ "GenMsgDelayTime" BO_ 80 0.0;
+BA_ "GenMsgSendType" BO_ 80 1;
+BA_ "VFrameFormat" BO_ 80 14;
+BA_ "GenMsgCycleTime" BO_ 112 20.0;
+BA_ "GenMsgSendType" BO_ 112 0;
+BA_ "GenMsgStartDelayTime" BO_ 112 0.0;
+BA_ "VFrameFormat" BO_ 112 14;
+BA_ "GenSigSendType" SG_ 112 CCCVehicleIdentifier 0;
+BA_ "GenSigSendType" SG_ 112 PaaKSystemStatus 0;
+BA_ "GenMsgDelayTime" BO_ 289 10.0;
+BA_ "GenMsgSendType" BO_ 289 1;
+BA_ "VFrameFormat" BO_ 289 14;
+BA_ "GenSigSendType" SG_ 289 IntNFCTearDwnAndReset 1;
+BA_ "GenSigSendType" SG_ 289 NFCPollingControl 1;
+BA_ "GenSigSendType" SG_ 289 NFCPollingControlTargeted 1;
+BA_ "GenSigSendType" SG_ 289 UID 1;
+BA_ "GenSigSendType" SG_ 289 UIDLength 1;
+BA_ "GenMsgDelayTime" BO_ 1438 500.0;
+BA_ "GenMsgSendType" BO_ 1438 1;
+BA_ "VFrameFormat" BO_ 1438 0;
+BA_ "GenMsgDelayTime" BO_ 2015 0.0;
+BA_ "GenMsgSendType" BO_ 2015 1;
+BA_ "VFrameFormat" BO_ 2015 0;
+BA_ "GenMsgDelayTime" BO_ 1799 0.0;
+BA_ "GenMsgSendType" BO_ 1799 1;
+BA_ "VFrameFormat" BO_ 1799 14;
+VAL_ 291 IntContlessDevDetails 0 "No device detected." 1 "Device in connection." 2 "Connection resetting." ;
+VAL_ 291 NFCPollingControlAck 0 "Polling Off." 1 "Polling LPCD." 2 "Pairing Polling" 3 "Authorisation Polling" 4 "Transport Authorisation" ;
+VAL_ 160 CarMode 0 "Normal" 1 "Factory" 2 "Unused2" 3 "Transport" 4 "Unused4" ;
+VAL_ 160 SOTAPrepRequest 0 "Not required / completed" 1 "Request for SOTA install" 2 "SOTA installation in progress" 3 "SOTA installation in progress- HV system active" ;
+VAL_ 112 PaaKSystemStatus 0 "Unknown" 1 "Unpaired" 2 "Pairing" 3 "Paired" 4 "Standby" 5 "Blocked" 6 "Secure" ;
+VAL_ 289 IntNFCTearDwnAndReset 0 "Initialisation." 1 "Teardown and reset." ;
+VAL_ 289 NFCPollingControl 0 "Polling Off." 1 "Polling LPCD." 2 "Pairing Polling" 3 "Authorisation Polling" 4 "Transport Authorisation" ;
+VAL_ 289 NFCPollingControlTargeted 0 "Polling Off." 1 "Polling LPCD." 2 "Pairing Polling" 3 "Authorisation Polling" 4 "Transport Authorisation" ;
+
+SIG_GROUP_ 289 NFCPollingTargetedGp 1 : NFCPollingControlTargeted UID UIDLength;
+

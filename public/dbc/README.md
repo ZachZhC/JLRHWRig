@@ -4,7 +4,8 @@
 
 - `swm.dbc` —— SWM Testing
 - `sws.dbc` —— SWS Testing
-- `wdcm.dbc` —— WDCM Testing
+- `wdcm.dbc` —— WDCM Testing · CAN 1（BO / Classic CAN）
+- `wdcm2.dbc` —— WDCM Testing · CAN 2（SHAKA / CAN FD）
 
 页面启动时如果这个页面没手动导入过 DBC，会自动加载对应的默认文件
 （请求地址 `dbc/<page>.dbc`）。文件不存在就显示 `No DBC`，不点亮任何键。

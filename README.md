@@ -36,7 +36,7 @@ Windows 台架上可直接双击 `start-hmi-once.bat`（自动拉起 BMCLI Web +
 | SWS Testing | 左右拨杆开关：LED 光条 + 菜单/娱乐/巡航/ADAS 监控 + CAN Trace | 前端完成，等 DBC 解码 |
 | CWCM Testing | 中央有线充电：真实 LIN15 收发（「充电」开关 = 通讯/0x3C 休眠）、背光控制、USB 口 LED 跟随信号、LIN Trace | 已接真实 LIN（XL2 CH3） |
 | WCCM-BT Testing | WCCM 蓝牙：扫描/配对/挂载真帧收发、4 路 UAC 真实出声、ANC/限幅器 + CDC Trace | 已接真实模块 |
-| WDCM Testing | 无线充电：实物图、NFC 感应动画、FOD 异物检测、25W/15W/5W/OFF 档位、Phone As Key，底部两路独立 CAN Trace（CAN 1 / CAN 2） | 前端完成，双路 CAN 链路已接，等 DBC 解码 |
+| WDCM Testing | 无线充电：实物图、NFC/FOD 实时状态与动画、Charging / Phone As Key 真实信号面板，底部两路独立 CAN Trace（CAN 1 / CAN 2） | 已接真实 CAN 解码（CAN 1 BO 0x1A4；CAN 2 SHAKA 0x123 / 0x70，台架暂未收到帧） |
 
 ## WCCM-BT 的两个前提
 
@@ -61,19 +61,20 @@ Windows / SWM / CWCM 等页面的收发都走本机 **BMCLI Web**（`127.0.0.1:8
 - SWM 页 `Connect` 会自动打开 CH2 并每 500 ms 发 NM（`0x5D6`）唤醒/保活模块；`Disconnect` 停发 NM。
 - 用 `file://` 打开时连不上（相对 `/api` 没有宿主）。
 
-## 当前进度（2026-12-17）
+## 当前进度（2026-12-18）
 
 - 六个页面前端均已完成：WCCM-BT 接真实模块；CWCM、Windows（DRDSP）、SWM 已接真实 XL2 并在桌面 / 树莓派真机验证；
-  SWS / WDCM 已接 BMCLI 原始 CAN 帧与每页 DBC 导入（WDCM 支持两路 CAN 同时接入与独立 Trace），
-  等默认 DBC 到位后做信号解码与点亮。
+  WDCM 已放入 BO / SHAKA 两份默认 DBC 并接真实信号解码（`0x1A4` 驱动 NFC/FOD/充电面板，
+  `0x123`/`0x70` 驱动 Phone As Key；未上报显示 `—`，无模拟）；
+  SWS 已接 BMCLI 原始 CAN 帧与 DBC 导入，等默认 DBC 到位后做信号解码与点亮。
 - 桌面与 Pi 都已接入 XL2（CM4 / Bookworm / aarch64，仓库 `/home/jlr/Rig`）：桌面跑 BMCLI Web + 4173 预览，
   Pi 由 `deploy/kiosk.sh` 用 BMCLI Web `--web-root` 在 8080 同源托管 `dist/`，Chromium 走 XWayland 全屏（`--app --start-fullscreen`，支持 F11 退出全屏，`flock` 单实例）。
 - Pi 上 SWM CH2（CAN FD 500K/2M + NM 唤醒）与 CWCM CH3（LIN 19200）真机通信正常；Pi 软件渲染下已做流畅度优化
   （去掉常驻无限 CSS 动画、关闭无障碍树、Trace `content-visibility`、逐帧解码 + rAF 合并渲染，详见 AGENTS.md）。
 - 桌面与 Pi 之间用蓝牙 PAN + SSH 密钥直连（`jlr@169.254.44.1`），只走链路本地地址，不改企业网默认路由；
   Pi 整机重启自启串联已验证（`rig-bt-nap.service` + `~/.config/autostart/rig-kiosk.desktop`）。
-- 待办：SWS / WDCM 默认 DBC 与 Stage 2 点亮、Windows DRDSP 背光控制（暂时挂起待换模块）、WCCM-BT 真机台架联调、
-  CWCM LIN Trace 升级（见 AGENTS.md §12）。
+- 待办：SWS 默认 DBC 与 Stage 2 点亮、Windows DRDSP 背光控制（暂时挂起待换模块）、WCCM-BT 真机台架联调、
+  WDCM CAN 2 / SHAKA 台架唤醒与收帧、CWCM LIN Trace 升级（见 AGENTS.md §12）。
 
 ## 文档
 

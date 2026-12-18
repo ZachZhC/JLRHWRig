@@ -2359,14 +2359,8 @@ button {
   font-family: var(--mono);
   font-size: 11px;
   letter-spacing: 0.1em;
-  cursor: pointer;
   transition: border-color 0.18s ease, background 0.18s ease, color 0.18s ease,
     box-shadow 0.18s ease;
-}
-
-.wdcm-enable:hover {
-  border-color: #33505e;
-  color: #a7b8c6;
 }
 
 .wdcm-enable.is-on {
@@ -2701,81 +2695,53 @@ button {
   transform: translate(-50%, 0);
 }
 
-/* 充电档位：25W / 15W / 5W / OFF，测试人员手动选择 */
-.wdcm-gears {
+/* WDCM 状态监控：每行一个真实信号解码值 */
+.wdcm-status-list {
   display: flex;
-  gap: 6px;
+  flex-direction: column;
+  gap: 4px;
   width: 100%;
 }
 
-.wdcm-gear {
-  flex: 1 1 0;
-  height: 34px;
-  border: 1px solid #24343f;
-  border-radius: 6px;
-  background: #0b141b;
-  color: #7e8fa0;
-  font-family: var(--mono);
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  cursor: pointer;
-  transition: border-color 0.18s ease, background 0.18s ease, color 0.18s ease,
-    box-shadow 0.18s ease;
-}
-
-.wdcm-gear:hover {
-  border-color: #33505e;
-  color: #a7b8c6;
-}
-
-.wdcm-gear.is-sel {
-  border-color: rgba(47, 213, 195, 0.6);
-  background: rgba(47, 213, 195, 0.12);
-  color: var(--accent);
-  box-shadow: 0 0 14px rgba(47, 213, 195, 0.22), inset 0 0 10px rgba(47, 213, 195, 0.08);
-}
-
-/* 0 档 = 关闭，选中时用中性冷灰，不占用告警色 */
-.wdcm-gear.is-off.is-sel {
-  border-color: rgba(133, 149, 167, 0.55);
-  background: rgba(133, 149, 167, 0.12);
-  color: #c3d0dc;
-  box-shadow: none;
-}
-
-/* Phone As Key：握手状态栏 */
-.wdcm-pak {
+.wdcm-status-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  min-height: 20px;
   width: 100%;
 }
 
-.wdcm-pak-state {
-  padding: 5px 12px;
+.wdcm-status-value {
+  padding: 2px 9px;
   border: 1px solid #24343f;
   border-radius: 5px;
   background: #0b141b;
   color: var(--faint);
   font-family: var(--mono);
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.14em;
-  cursor: pointer;
+  letter-spacing: 0.12em;
+  white-space: nowrap;
   transition: border-color 0.18s ease, background 0.18s ease, color 0.18s ease,
     box-shadow 0.18s ease;
 }
 
-.wdcm-pak-state.is-ok {
+.wdcm-status-value.is-ok {
   border-color: rgba(47, 213, 195, 0.6);
   background: rgba(47, 213, 195, 0.12);
   color: var(--accent);
   box-shadow: 0 0 14px rgba(47, 213, 195, 0.2);
 }
 
-.wdcm-pak-state.is-fail {
+.wdcm-status-value.is-warn {
+  border-color: rgba(242, 178, 76, 0.55);
+  background: rgba(242, 178, 76, 0.1);
+  color: var(--amber);
+  box-shadow: 0 0 14px rgba(242, 178, 76, 0.16);
+}
+
+.wdcm-status-value.is-fail {
   border-color: rgba(228, 99, 92, 0.6);
   background: rgba(228, 99, 92, 0.12);
   color: var(--danger);

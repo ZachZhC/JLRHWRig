@@ -1,7 +1,16 @@
 # AGENTS.md — JLR 硬件测试台架 HMI 开发说明
 
 > 本文件是**写给接手的 AI / 开发者**的交接文档。请先完整读一遍再动代码。
-> 最后更新：2026-12-18（**WDCM 支持同时接入两路 CAN**：`channelConfig.ts` 新增 `wdcm2` 目标，
+> 最后更新：2026-12-18（**WDCM 状态显示接真实 CAN 信号解码**：放入用户提供的两份 DBC ——
+> `public/dbc/wdcm.dbc`（BO / Classic CAN 500K）与 `public/dbc/wdcm2.dbc`（SHAKA / CAN FD 500K/2M）；
+> 新增 `domain/wdcm.ts`：`0x1A4 WDCM_PR_GW_1` 解码 Device / Charge / Fault / NFC / FOD，
+> `0x123 EVC_WDCM_SP1_SH` 与 `0x70 EVC_PKCM_PR1_SK_20ms` 解码 Phone As Key；
+> WDCM 页删除充电档位与 Phone As Key 的手动模拟控件，顶部 NFC/FOD 改为只读状态，底部两块状态面板
+> 与两组硬件动效由真实解码驱动，未连接/未上报一律显示 `—`；真机实测 CH1 发 BO GWM NM `0x59E`
+> 唤醒后收到 `0x1A4`（台架数据 `00 00 00 00 00 00 00 00`），页面显示 `IDLE / NO DEVICE / NOT CHARGING / NO FAULT`；
+> CAN 2 SHAKA 台架暂未收到帧，对应行保持 `—`）
+>
+> 2026-12-18（**WDCM 支持同时接入两路 CAN**：`channelConfig.ts` 新增 `wdcm2` 目标，
 > Config 弹窗把 WDCM 合并成一个框（左侧共用 `WDCM Testing` + `CAN FD ×2`，右侧分 `CAN 1` / `CAN 2` 两行，
 > 默认 CH1+CH2，可分别改通道）；
 > `canLink.ts` 增加独立的 `wdcm2` store，`dbcStore.ts` / `CanTrace` 支持第二个 DBC（`wdcm2`、
@@ -99,8 +108,8 @@
 
 车轮测试台架（Hardware Test Rig）的人机界面（HMI）。深色工业风仪表盘，
 用一台屏幕模拟真实车上的多个控制模块，用于台架联调与演示。
-目前 WCCM-BT 的蓝牙链路、CWCM 与 Windows 的 LIN 链路、SWM 的 CAN FD 链路已接真实模块并可真机联调；
-SWS / WDCM 仍为前端完成、等默认 DBC 后做信号解码点亮（其余硬件接入见 §12）。
+目前 WCCM-BT 的蓝牙链路、CWCM 与 Windows 的 LIN 链路、SWM 的 CAN FD 链路、WDCM 的双路 CAN 解码已接真实模块并可真机联调
+（WDCM CAN 2 / SHAKA 台架暂未收到帧）；SWS 仍为前端完成、等默认 DBC 后做信号解码点亮（其余硬件接入见 §12）。
 
 顶部品牌：`DP-Hardware Team Rig · Test Version v0`，右侧有 `Config` 按钮（XL2 通道配置弹窗）与时钟。
 
@@ -113,7 +122,7 @@ SWS / WDCM 仍为前端完成、等默认 DBC 后做信号解码点亮（其余�
 | `sws` | SWS Testing | 左右拨杆开关（Steering Wheel Switch）双实物图 + LED 光条 + 监控面板 + CAN Trace | 已完成 |
 | `cwcm` | CWCM Testing | 中央有线充电模块实物图 + LIN15 真实收发（充电=通讯/休眠）+ LIN Trace | 已接真实 LIN（XL2 CH3） |
 | `btaudio` | WCCM-BT Testing | WCCM 蓝牙耳机音频：4 条 UAC 音轨（=4 个 Zone）+ **浏览器真实出声的下行播放** + 全局 ANC/限幅器 + 真实 CDC Trace | 已接真实模块（无任何模拟） |
-| `wdcm` | WDCM Testing | 无线充电模块实物图 + NFC 感应动画 + 充电档位 + Phone As Key | 前端已完成，等 CAN 信号 |
+| `wdcm` | WDCM Testing | 无线充电模块实物图 + NFC/FOD 实时状态与动画 + Charging / Phone As Key 状态面板 + 双路 CAN Trace | 已接真实 CAN 解码（CAN 1 BO `0x1A4`；CAN 2 SHAKA `0x123`/`0x70`，台架暂未收到帧） |
 
 > 页面显示名在 `TopBar.tsx` 的 `TABS[].label`；`btaudio` 这页对外叫 **WCCM-BT Testing**，
 > 但 Tab key、文件名（`BTAudioTesting.tsx` / `btaudio.ts` / `.bta-*`）仍是历史名，不用跟着改。
@@ -287,6 +296,9 @@ src/
     bench.ts           车窗台架状态机（按压/自动/限位/事件日志）
     swm.ts             方向盘模块真实 CAN FD 解码（0x46 → SWMSnapshot）
     sws.ts             拨杆开关状态机
+    wdcm.ts            WDCM 双路 CAN 解码：BO 0x1A4（AnalogSensingResult / DeviceChargeLevel / LPAP / LPCD /
+                       NfcDiscoveryDeviceCount / WDCFault）与 SHAKA 0x123 / 0x70（IntContlessDevDetails /
+                       NFCPollingControlAck / PaaKSystemStatus）
     btaudio.ts         WCCM 蓝牙状态：只 ingest 模块上报、只发真帧；没报的字段留 null
     cdc.ts             CDC 协议唯一目录：帧编解码（22+len、CRC16-CCITT-FALSE）、最小 protobuf 读写、
                        payload 翻成一行英文/字段、报文编号表 `CDC`（接真协议时只改这张表）
@@ -318,11 +330,11 @@ src/
     TraceFileBar.tsx   Trace 头栏下的文件自检条（DBC/LDF 共用；`compact` = Windows 窄列形态）
     CWCMTesting.tsx    中央有线充电页（LIN Trace 头栏带 Input LDF）
     BTAudioTesting.tsx 蓝牙耳机音频页
-    WDCMTesting.tsx    无线充电页（实物图 + NFC 动画 + 档位/Phone As Key，状态暂用 useState；底部并排 CAN 1 / CAN 2 两路 Trace 与独立 DBC 导入）
+    WDCMTesting.tsx    无线充电页（实物图 + 真实信号驱动的 NFC/FOD 动画 + Charging / Phone As Key 状态面板；底部并排 CAN 1 / CAN 2 两路 Trace 与独立 DBC 导入）
     EventLog.tsx       车窗页 LIN Trace：直接显示 windowLink 真实帧（TX 0x26 / RX 0x20 / 0x24 / SYS），头栏带 Input LDF，紧凑自检条
     Telemetry.tsx      车窗页右侧状态条
 deploy/                台架部署脚本（Windows / 树莓派 kiosk）
-public/dbc/            默认 DBC 投放口：swm.dbc / sws.dbc / wdcm.dbc（改完刷新即可，不用重新构建）
+public/dbc/            默认 DBC 投放口：swm.dbc / sws.dbc / wdcm.dbc（BO）/ wdcm2.dbc（SHAKA）（改完刷新即可，不用重新构建）
 public/ldf/            默认 LDF 投放口：cwcm.ldf（BCMA LIN15）、window.ldf（DRDM/DRDSP LIN1，用户提供的 NCR23Q4 LDF）
 ```
 
@@ -506,8 +518,10 @@ class BenchStore {
   `parseHexBytes` 转字节数组（`CanFrame.data` 是连续 hex）。
 - 导入失败（0 条 BO_）时保留上一份能用的 DBC，只把失败原因显示出来。
 - 信号 → 键的映射表**仍写在代码里**（只在加信号/改语义时动，DBC 换版不需要改代码）。
-- **SWM 已完成 Stage 2**：默认 `public/dbc/swm.dbc` 已放入，`domain/swm.ts` 把 `0x46` 解码成快照驱动 6 面板，
-  实机验证 `swm.dbc (default) 25 msg · 1926 sig`、RX 帧能点亮 OFF 等状态；SWS / WDCM 仍待接。
+- **SWM / WDCM 已完成 Stage 2**：默认 `public/dbc/swm.dbc` 已放入，`domain/swm.ts` 把 `0x46` 解码成快照驱动 6 面板，
+  实机验证 `swm.dbc (default) 25 msg · 1926 sig`、RX 帧能点亮 OFF 等状态；WDCM 两份默认 DBC 为
+  `public/dbc/wdcm.dbc`（BO / Classic，`0x1A4`）与 `public/dbc/wdcm2.dbc`（SHAKA / CAN FD，`0x123`/`0x70`），
+  解码在 `domain/wdcm.ts`（实机验证 CAN 1 `wdcm.dbc (default) 14 msg · 41 sig`；CAN 2 台架暂未收到帧）；SWS 仍待接。
 
 #### LDF 导入（LIN 两页：Windows / CWCM，2026-11-27）
 
@@ -733,28 +747,39 @@ USB 输出口：下方中间 3 个 + 右下 1 个，共 4 个，**不可单独�
 渲染尺寸由 `.wdcm-img-wrap { max-height }` 控制，当前 **401×205**；
 用户连续否过 336 / 282 / 240 三档，方向是"实物图越小、卡片越突出"，别随意调大。
 
-面板与信号都还是前端模拟，等 CAN 定义到位后把组件里的 `useState` 换成状态机快照：
+状态显示全部由真实 CAN 解码驱动（`domain/wdcm.ts`；未连接 / 未收到帧 / 信号不在定义内显示 `—`，不做模拟）：
 
-- **NFC 动画**：按钮 + 快捷键 `N` 触发，卡片落到线圈圆盘中央并保持，
-  配循环扩散的涟漪 + 青色底光呼吸。线圈热区常量 `COIL = { left:41.5, top:58.8, width:39.06 }`。
-  卡片宽度是线圈的 **132%**（比圆盘大一圈），所以涟漪终态 `scale` 必须 **> 1.32**
-  才不会被卡片完全挡住 —— 加大卡片要同步加大涟漪终态。
-- **FOD 异物检测**（Foreign Object Detection，WPC Qi 的标准安全机制：面板上有硬币/钥匙等
-  金属物时模块停止功率输出并上报）：按钮 + 快捷键 `F` 触发，一枚金属币落到线圈偏左下，
-  配**琥珀色**告警涟漪 + 底光呼吸（节奏比 NFC 快），角标「检测到异物 · FOD」放在
-  NFC「感应中」角标的下方（`top:126%`），两层同开时上下错开、硬币压在 NFC 卡之上
-  （对应"手机在充、钥匙落在上面"的真实场景）。硬币是 `src/assets/uk-one-pound.png`
-  （生成的 1 英镑图，白底抠成透明，256×256）。触发同样只是模拟，CAN 信号到位后把
-  `setFod` 换成信号驱动的快照即可，动画不用改。
-- **充电开关 Charging**：四个档位按钮 `25W / 15W / 5W / OFF`（`GEARS` 常量），
-  测试人员手动单选，默认 OFF。选中 25W/15W/5W 用青色高亮，OFF 用中性冷灰（不占告警色）。
-- **Phone As Key**：一行 `Handshake` 状态栏，取值 `PENDING / SUCCEEDED / FAILED`，
-  默认 PENDING。判定逻辑未定，点击状态栏在三种值间循环以便演示。
-  红/琥珀/青都在 `:root`（新增 `--danger: #e4635c` 表示硬失败）。
+- **CAN 1 / BO（Classic CAN 500K，默认 `public/dbc/wdcm.dbc`）**：WDCM 发 `0x1A4 WDCM_PR_GW_1`（120 ms）
+  - `AnalogSensingResult` → Charging · Device（0 No Device / 1 NFC Card / 2 Phone / 3 Unknown）
+  - `DeviceChargeLevel` → Charging · Charge（0 Not Charging / 1 Charging / 2 Fully Charged / 3 Undefined）
+  - `WDCFault` → Charging · Fault（0 No Fault / 1 High Temp / 2 Foreign Object / 3 Undefined）
+  - 顶部 **NFC Detect** = `LPCDDeviceDetected === true || AnalogSensingResult === NFC Card || NfcDiscoveryDeviceCount > 0`
+  - 顶部 **FOD Detect** = `WDCFault === Foreign Object`
+  - 台架实测（2026-12-18）：CH1 周期发 BO 网 GWM NM `0x59E`（`10 01 00 00 00 00 00 00`）可唤醒模块并收到 `0x1A4`
+    （台架数据 `00 00 00 00 00 00 00 00`），页面显示 `IDLE / NO DEVICE / NOT CHARGING / NO FAULT`
+- **CAN 2 / SHAKA（CAN FD 500K/2M，默认 `public/dbc/wdcm2.dbc`）**：`0x123 EVC_WDCM_SP1_SH`（WDCM 发）
+  与 `0x70 EVC_PKCM_PR1_SK_20ms`（PKCM 发）
+  - `PaaKSystemStatus` → Phone As Key · Status（Unknown / Unpaired / Pairing / Paired / Standby / Blocked / Secure）
+  - `IntContlessDevDetails` → Phone As Key · Handshake（No Device / Connected / Resetting）
+  - `NFCPollingControlAck` → Phone As Key · NFC Poll（Polling Off / Polling LPCD / Pairing / Authorisation / Transport Auth）
+  - 台架现状：CH2 打开后暂未收到任何帧（台架无 PKCM，SHAKA 唤醒条件未满足），三行保持 `—`
+- 页面上已**没有**手动模拟控件：顶部两个 NFC/FOD 状态由 `<button>` 改为只读 `<div>`，
+  原 `25W / 15W / 5W / OFF` 档位与 `PENDING / SUCCEEDED / FAILED` 循环点击已删除。
+- **NFC 动画**：由 NFC Detect 为 true 驱动，卡片落到线圈圆盘中央并保持，配循环扩散涟漪 + 青色底光呼吸。
+  线圈热区常量 `COIL = { left:41.5, top:58.8, width:39.06 }`。卡片宽度是线圈的 **132%**（比圆盘大一圈），
+  所以涟漪终态 `scale` 必须 **> 1.32** 才不会被卡片完全挡住 —— 加大卡片要同步加大涟漪终态。
+- **FOD 异物检测**（Foreign Object Detection，WPC Qi 的标准安全机制）：由 FOD Detect 为 true 驱动，
+  一枚金属币落到线圈偏左下，配**琥珀色**告警涟漪 + 底光呼吸（节奏比 NFC 快），角标「Foreign object · FOD」
+  放在 NFC「NFC detected」角标下方（`top:126%`），两层同开时上下错开、硬币压在 NFC 卡之上。
+  硬币是 `src/assets/uk-one-pound.png`（生成的 1 英镑图，白底抠成透明，256×256）。
+- **状态面板**：底部两个 `.monitor`（Charging / Phone As Key），每行 `.wdcm-status-row` 显示
+  `.wdcm-status-value` 徽章（`is-ok` 青 / `is-warn` 琥珀 / `is-fail` 红），未上报显示 `—`。
+- **解码刷新**：与 SWM 一样用 `link.subscribeFrames` 逐帧实时解码 + `requestAnimationFrame` 合并 `setState`；
+  DBC 晚于连接就绪时按 Trace 缓冲由旧到新补解；断开连接时快照清空、全部回到 `—`。
 - **两路 CAN 同时接入**：页面底部 `.wdcm-traces` 并排放两个 `ui/CanTrace.tsx`
   （`page="wdcm"` 标题 `CAN 1 Trace`、`page="wdcm2"` 标题 `CAN 2 Trace`），
   两路各自独立 Connect/Disconnect、各自 `Input DBC`（`wdcm.dbc` / `wdcm2.dbc`，`hmi.dbc.v1.wdcm2`），
-  可同时在 Config 里选 CH1/CH2 并同时连接；目前只做原始帧显示与 DBC 载入，信号解码仍未接。
+  可同时在 Config 里选 CH1/CH2 并同时连接。
 
 ---
 
@@ -866,7 +891,8 @@ USB 输出口：下方中间 3 个 + 右下 1 个，共 4 个，**不可单独�
 ## 12. 待办（Next）
 
 - [x] **SWM 默认 DBC**：`public/dbc/swm.dbc` 已放入（SWM_A_MOTION1_NCR26Q1，0x46 64 字节 CAN FD）
-- [ ] **默认 DBC（SWS / WDCM）**：用户后续提供，放 `public/dbc/sws.dbc` / `wdcm.dbc`。收到前页面显示 `No DBC`
+- [x] **WDCM 默认 DBC（2026-12-18）**：`public/dbc/wdcm.dbc`（BO / Classic）与 `public/dbc/wdcm2.dbc`（SHAKA / CAN FD）已放入并接解码
+- [ ] **默认 DBC（SWS）**：用户后续提供，放 `public/dbc/sws.dbc`。收到前页面显示 `No DBC`
 - [x] **Windows 页默认 LDF**：`public/ldf/window.ldf` 已放入（DRDM/DRDSP LIN1 NCR23Q4）；实际编解码在 `windowLink.ts` 固定实现
 - [x] **Windows LIN 真机联调（2026-12-17）**：DRDSP 从节点实测 `V8E2-14D340-CB`、两个拨杆请求；
   注意实物是 enhanced checksum（LDF 写 classic），已按 LIN 2.1/enhanced 通信
@@ -874,10 +900,10 @@ USB 输出口：下方中间 3 个 + 右下 1 个，共 4 个，**不可单独�
   （详见 §7 Windows Testing）。已排除独立唤醒/休眠与 checksum 问题；下一步：全零 `0x26` 对照、`DZM=4`、
   补 `0x30` 周期帧、确认实物是否 NCR26Q4 版新 LDF 位布局
 - [x] **SWM 点亮（Stage 2）**：用默认 `swm.dbc` 解码真实 `0x46` → 6 个监控面板/热区（实机验证，见 §7）
-- [ ] **SWS/WDCM 点亮（Stage 2）**：待 DBC 到位后用同样方式解码驱动热区/面板；
-      并补 SWM 超时全灭（目前断开时由页面直接显示 `—`，未做帧超时保持逻辑）
-- [ ] WDCM 接真实 CAN 信号：充电档位（25W/15W/5W/0）下发、NFC 检测触发、FOD 异物检测上报、Phone As Key 握手判定
-      —— 这几项目前都是组件内 `useState`，届时建 `src/domain/wdcm.ts` 状态机替换
+- [ ] **SWS 点亮（Stage 2）**：待 DBC 到位后用同样方式解码驱动热区/面板；
+      并补 SWM/WDCM 超时全灭（目前断开时由页面直接显示 `—`，未做帧超时保持逻辑）
+- [ ] WDCM 后续：CAN 2 / SHAKA 台架唤醒与收帧（`0x123` / `0x70`）尚未打通；页面未做 NM 保活
+      （台架靠外部发 BO GWM NM `0x59E` 唤醒）；充电功率档位下发、NFC/FOD 真实触发条件仍需实车/台架验证
 - [ ] **WCCM-BT 页真机联调**：模拟已全删，页面动作全部走 `serialLink`，但只在假串口上验过状态机。
       真机要逐条确认：扫描 `0x0011`/取消 `0x0013`、配对 `0x0021`、连接 `0x0031`、
       断开 `0x0033`、挂载 `0x0041`、音量/静音 `0x2021`（蓝牙使能 `0x2001`、ANC `0x2031`、Limiter `0x2041`

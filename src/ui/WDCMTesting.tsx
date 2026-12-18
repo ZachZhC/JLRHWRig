@@ -2,20 +2,41 @@
  * WDCM Testing —— 无线充电模块
  * 实物图为透视校正后的正俯视图（src/assets/wdcm.png，1362×697）。
  *
- * NFC 动画：检测到 NFC 时，一张卡片落到线圈圆盘中央并停留，配循环扩散的青色涟漪。
- * FOD 动画（异物检测）：检测到异物时，一枚金属币落到线圈上并停留，配琥珀色告警涟漪；
- * 与 NFC 图层可同时出现（手机在充、硬币/钥匙落在上面），两套触发目前都用按钮 + 快捷键模拟，
- * CAN 信号到位后把 setNfc / setFod 换成信号驱动即可，动画本身不用改。
+ * 真实信号驱动（尚未收到帧 / 未连接时显示 —，不做模拟）：
+ *   CAN 1 / BO（Classic CAN 500K）：0x1A4 WDCM_PR_GW_1
+ *     NFC Detected ← LPCDDeviceDetected / AnalogSensingResult(NFC Card) / NfcDiscoveryDeviceCount
+ *     FOD Detected ← WDCFault == Foreign Object
+ *     Charging 面板 ← AnalogSensingResult / DeviceChargeLevel / WDCFault
+ *   CAN 2 / SHAKA（CAN FD 500K/2M）：0x123 EVC_WDCM_SP1_SH、0x70 EVC_PKCM_PR1_SK_20ms
+ *     Phone As Key 面板 ← PaaKSystemStatus / IntContlessDevDetails / NFCPollingControlAck
  *
- * 充电档位与 Phone As Key 目前只做前端：档位由测试人员手动选，
- * 握手状态判定逻辑都等信号定义到位，届时把这里的 useState 换成状态机快照。
+ * NFC/FOD 动画仍由上述布尔状态驱动；选中时卡片/硬币落到线圈上并配循环扩散涟漪。
  *
  * 页面底部有两路独立的 CAN 链路 / Trace（wdcm = CAN 1，wdcm2 = CAN 2），
  * 可在顶栏 Config 分别选 XL2 通道，支持同时连接。
  */
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import wdcmImg from '../assets/wdcm.png';
 import coinImg from '../assets/uk-one-pound.png';
+import { getCanLink, type CanFrame } from '../domain/canLink';
+import { getDbcStore } from '../domain/dbcStore';
+import {
+  EMPTY_WDCM_BO,
+  EMPTY_WDCM_SHAKA,
+  EMPTY_WDCM_SNAPSHOT,
+  WDCM_BO_FRAME_ID,
+  WDCM_PAK_FRAME_ID,
+  WDCM_SP_FRAME_ID,
+  decodeWdcmBoFrame,
+  decodeWdcmShakaFrame,
+  type WdcmAnalogSensing,
+  type WdcmChargeLevel,
+  type WdcmDeviceLink,
+  type WdcmFault,
+  type WdcmNfcPollingAck,
+  type WdcmPaakStatus,
+  type WdcmSnapshot,
+} from '../domain/wdcm';
 import { CanTrace } from './CanTrace';
 
 const ACCENT = '#2fd5c3';
@@ -26,46 +47,211 @@ const ACCENT = '#2fd5c3';
  */
 const COIL = { left: 41.5, top: 58.8, width: 39.06 };
 
-/** 充电功率档位，0 = 关闭 */
-const GEARS = [25, 15, 5, 0] as const;
-type Gear = (typeof GEARS)[number];
+const boLink = getCanLink('wdcm');
+const shakaLink = getCanLink('wdcm2');
+const boDbc = getDbcStore('wdcm');
+const shakaDbc = getDbcStore('wdcm2');
 
-/** Phone As Key 握手状态 */
-type Handshake = 'pending' | 'ok' | 'fail';
-const HANDSHAKE_TEXT: Record<Handshake, string> = {
-  pending: 'PENDING',
-  ok: 'SUCCEEDED',
-  fail: 'FAILED',
+const ANALOG_TEXT: Record<WdcmAnalogSensing, string> = {
+  none: 'NO DEVICE',
+  nfc: 'NFC CARD',
+  phone: 'PHONE',
+  unknown: 'UNKNOWN',
 };
-/** 逻辑未定，先让点击在三种状态间循环，方便演示 */
-const HANDSHAKE_NEXT: Record<Handshake, Handshake> = {
-  pending: 'ok',
-  ok: 'fail',
-  fail: 'pending',
+const ANALOG_CLASS: Record<WdcmAnalogSensing, string> = {
+  none: '',
+  nfc: 'is-ok',
+  phone: 'is-ok',
+  unknown: 'is-warn',
 };
+
+const CHARGE_TEXT: Record<WdcmChargeLevel, string> = {
+  not_charging: 'NOT CHARGING',
+  charging: 'CHARGING',
+  fully_charged: 'FULLY CHARGED',
+  undefined: 'UNDEFINED',
+};
+const CHARGE_CLASS: Record<WdcmChargeLevel, string> = {
+  not_charging: '',
+  charging: 'is-ok',
+  fully_charged: 'is-ok',
+  undefined: 'is-warn',
+};
+
+const FAULT_TEXT: Record<WdcmFault, string> = {
+  no_fault: 'NO FAULT',
+  high_temp: 'HIGH TEMP',
+  foreign_object: 'FOREIGN OBJECT',
+  undefined: 'UNDEFINED',
+};
+const FAULT_CLASS: Record<WdcmFault, string> = {
+  no_fault: '',
+  high_temp: 'is-warn',
+  foreign_object: 'is-fail',
+  undefined: 'is-warn',
+};
+
+const LINK_TEXT: Record<WdcmDeviceLink, string> = {
+  none: 'NO DEVICE',
+  connected: 'CONNECTED',
+  resetting: 'RESETTING',
+};
+const LINK_CLASS: Record<WdcmDeviceLink, string> = {
+  none: '',
+  connected: 'is-ok',
+  resetting: 'is-fail',
+};
+
+const POLLING_TEXT: Record<WdcmNfcPollingAck, string> = {
+  off: 'POLLING OFF',
+  lpcd: 'POLLING LPCD',
+  pairing: 'PAIRING',
+  authorisation: 'AUTHORISATION',
+  transport: 'TRANSPORT AUTH',
+};
+const POLLING_CLASS: Record<WdcmNfcPollingAck, string> = {
+  off: '',
+  lpcd: 'is-ok',
+  pairing: 'is-ok',
+  authorisation: 'is-ok',
+  transport: 'is-ok',
+};
+
+const PAAK_TEXT: Record<WdcmPaakStatus, string> = {
+  unknown: 'UNKNOWN',
+  unpaired: 'UNPAIRED',
+  pairing: 'PAIRING',
+  paired: 'PAIRED',
+  standby: 'STANDBY',
+  blocked: 'BLOCKED',
+  secure: 'SECURE',
+};
+const PAAK_CLASS: Record<WdcmPaakStatus, string> = {
+  unknown: 'is-warn',
+  unpaired: '',
+  pairing: 'is-warn',
+  paired: 'is-ok',
+  standby: 'is-warn',
+  blocked: 'is-fail',
+  secure: 'is-ok',
+};
+
+function detectText(v: boolean | null): string {
+  if (v === null) return '—';
+  return v ? 'DETECTED' : 'IDLE';
+}
 
 export function WDCMTesting() {
-  const [nfc, setNfc] = useState(false);
-  const [fod, setFod] = useState(false);
-  const [gear, setGear] = useState<Gear>(0);
-  const [handshake, setHandshake] = useState<Handshake>('pending');
+  const boStatus = useSyncExternalStore(boLink.subscribe, () => boLink.getSnapshot().status);
+  const shakaStatus = useSyncExternalStore(shakaLink.subscribe, () => shakaLink.getSnapshot().status);
+  const boDb = useSyncExternalStore(boDbc.subscribe, () => boDbc.getSnapshot().data);
+  const shakaDb = useSyncExternalStore(shakaDbc.subscribe, () => shakaDbc.getSnapshot().data);
 
-  // 本组件只在 WDCM Tab 挂载，监听随卸载一起销毁，不会串到别的页面
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
-      const key = event.key.toLowerCase();
-      if (key === 'n') {
-        event.preventDefault();
-        setNfc((v) => !v);
-      } else if (key === 'f') {
-        event.preventDefault();
-        setFod((v) => !v);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+  const [snap, setSnap] = useState<WdcmSnapshot>(EMPTY_WDCM_SNAPSHOT);
+  const snapRef = useRef<WdcmSnapshot>(EMPTY_WDCM_SNAPSHOT);
+  const rafRef = useRef<number | null>(null);
+
+  const scheduleRender = useCallback(() => {
+    if (rafRef.current !== null) return;
+    rafRef.current = window.requestAnimationFrame(() => {
+      rafRef.current = null;
+      setSnap(snapRef.current);
+    });
   }, []);
+
+  useEffect(() => {
+    boDbc.init();
+    shakaDbc.init();
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    },
+    [],
+  );
+
+  // CAN 1 / BO：0x1A4 逐帧解码；断开瞬间清空，未上报显示 —
+  useEffect(() => {
+    if (boStatus !== 'open') {
+      if (snapRef.current.bo !== EMPTY_WDCM_BO) {
+        snapRef.current = { ...snapRef.current, bo: EMPTY_WDCM_BO };
+        setSnap(snapRef.current);
+      }
+      return;
+    }
+    if (!boDb) return;
+
+    const apply = (data: string) => {
+      const prev = snapRef.current;
+      const bo = decodeWdcmBoFrame(boDb, data, prev.bo);
+      if (bo === prev.bo) return;
+      snapRef.current = { ...prev, bo };
+      scheduleRender();
+    };
+    const off = boLink.subscribeFrames((f) => {
+      if (f.dir !== 'rx' || f.id !== WDCM_BO_FRAME_ID) return;
+      apply(f.data);
+    });
+
+    // DBC 晚于连接就绪时，补解 Trace 缓冲里已收到的 0x1A4（由旧到新）
+    if (!snapRef.current.bo.reported) {
+      const frames = boLink.getSnapshot().frames;
+      for (let i = frames.length - 1; i >= 0; i -= 1) {
+        const f = frames[i];
+        if (f.dir === 'rx' && f.id === WDCM_BO_FRAME_ID) apply(f.data);
+      }
+    }
+    return off;
+  }, [boStatus, boDb, scheduleRender]);
+
+  // CAN 2 / SHAKA：0x123（WDCM）与 0x70（PKCM）逐帧解码
+  useEffect(() => {
+    if (shakaStatus !== 'open') {
+      if (snapRef.current.shaka !== EMPTY_WDCM_SHAKA) {
+        snapRef.current = { ...snapRef.current, shaka: EMPTY_WDCM_SHAKA };
+        setSnap(snapRef.current);
+      }
+      return;
+    }
+    if (!shakaDb) return;
+
+    const apply = (f: CanFrame) => {
+      const prev = snapRef.current;
+      const shaka = decodeWdcmShakaFrame(shakaDb, f.id, f.data, prev.shaka);
+      if (shaka === prev.shaka) return;
+      snapRef.current = { ...prev, shaka };
+      scheduleRender();
+    };
+    const off = shakaLink.subscribeFrames((f) => {
+      if (f.dir !== 'rx' || (f.id !== WDCM_SP_FRAME_ID && f.id !== WDCM_PAK_FRAME_ID)) return;
+      apply(f);
+    });
+
+    if (!snapRef.current.shaka.spReported || !snapRef.current.shaka.paakReported) {
+      const frames = shakaLink.getSnapshot().frames;
+      for (let i = frames.length - 1; i >= 0; i -= 1) {
+        const f = frames[i];
+        if (f.dir === 'rx' && (f.id === WDCM_SP_FRAME_ID || f.id === WDCM_PAK_FRAME_ID)) apply(f);
+      }
+    }
+    return off;
+  }, [shakaStatus, shakaDb, scheduleRender]);
+
+  const bo = boStatus === 'open' ? snap.bo : EMPTY_WDCM_BO;
+  const shaka = shakaStatus === 'open' ? snap.shaka : EMPTY_WDCM_SHAKA;
+
+  const nfcKnown = bo.analog !== null || bo.lpcdDetected !== null || bo.nfcCount !== null;
+  const nfcDetected =
+    bo.reported && nfcKnown
+      ? bo.lpcdDetected === true || bo.analog === 'nfc' || (bo.nfcCount ?? 0) > 0
+      : null;
+  const fodDetected = bo.reported && bo.fault !== null ? bo.fault === 'foreign_object' : null;
+  const nfcOn = nfcDetected === true;
+  const fodOn = fodDetected === true;
 
   return (
     <div className="swm-page">
@@ -73,41 +259,35 @@ export function WDCMTesting() {
       <section className="swm-stage wdcm-stage" aria-label="WDCM wireless charging module view">
         <div className="wdcm-head">
           <span className="wdcm-module-name">WDCM - Wireless Charging Module</span>
-          <button
-            type="button"
-            className={`wdcm-enable ${nfc ? 'is-on' : ''}`}
-            onClick={() => setNfc((v) => !v)}
-            aria-pressed={nfc}
-            title="Simulate NFC detection (hotkey N)"
+          <div
+            className={`wdcm-enable ${nfcOn ? 'is-on' : ''}`}
+            title="BO 0x1A4 · LPCDDeviceDetected / AnalogSensingResult=NFC Card / NfcDiscoveryDeviceCount"
           >
             <span className="wdcm-enable-dot" />
             <span className="wdcm-enable-label">NFC Detect</span>
-            <strong className="wdcm-enable-state">{nfc ? 'DETECTED' : 'IDLE'}</strong>
-          </button>
-          <button
-            type="button"
-            className={`wdcm-enable wdcm-fod-enable ${fod ? 'is-on' : ''}`}
-            onClick={() => setFod((v) => !v)}
-            aria-pressed={fod}
-            title="Simulate FOD detection (hotkey F)"
+            <strong className="wdcm-enable-state">{detectText(nfcDetected)}</strong>
+          </div>
+          <div
+            className={`wdcm-enable wdcm-fod-enable ${fodOn ? 'is-on' : ''}`}
+            title="BO 0x1A4 · WDCFault = Foreign Object"
           >
             <span className="wdcm-enable-dot" />
             <span className="wdcm-enable-label">FOD Detect</span>
-            <strong className="wdcm-enable-state">{fod ? 'DETECTED' : 'IDLE'}</strong>
-          </button>
+            <strong className="wdcm-enable-state">{detectText(fodDetected)}</strong>
+          </div>
         </div>
 
         <div className="wdcm-img-wrap">
           <img className="wdcm-img" src={wdcmImg} alt="WDCM wireless charging module" />
           <div className="swm-overlay">
             <div
-              className={`wdcm-coil ${nfc ? 'is-on' : ''} ${fod ? 'is-fod' : ''}`}
+              className={`wdcm-coil ${nfcOn ? 'is-on' : ''} ${fodOn ? 'is-fod' : ''}`}
               style={{
                 left: `${COIL.left}%`,
                 top: `${COIL.top}%`,
                 width: `${COIL.width}%`,
               }}
-              aria-hidden={!nfc && !fod}
+              aria-hidden={!nfcOn && !fodOn}
             >
               <span className="nfc-halo" />
               <span className="nfc-ripple" />
@@ -137,10 +317,10 @@ export function WDCMTesting() {
         </div>
       </section>
 
-      {/* ===== 下半：控制台下发 + 状态监控 ===== */}
+      {/* ===== 下半：真实解码状态监控 ===== */}
       <section
         className="swm-monitors"
-        aria-label="WDCM input state"
+        aria-label="WDCM live signal status"
         style={{ gridTemplateColumns: 'repeat(2, 1fr)' }}
       >
         <div className="monitor" style={{ ['--accent' as any]: ACCENT }}>
@@ -149,20 +329,34 @@ export function WDCMTesting() {
             <span className="monitor-title">Charging</span>
           </div>
           <div className="monitor-body">
-            <div className="wdcm-gears" role="radiogroup" aria-label="Charging power level">
-              {GEARS.map((g) => (
-                <button
-                  key={g}
-                  type="button"
-                  role="radio"
-                  aria-checked={gear === g}
-                  className={`wdcm-gear ${gear === g ? 'is-sel' : ''} ${g === 0 ? 'is-off' : ''}`}
-                  onClick={() => setGear(g)}
-                  title="Selected manually by the tester; live signal pending"
+            <div className="wdcm-status-list">
+              <div className="wdcm-status-row">
+                <span className="pw-label">Device</span>
+                <span
+                  className={`wdcm-status-value ${bo.analog ? ANALOG_CLASS[bo.analog] : ''}`}
+                  title="BO 0x1A4 · AnalogSensingResult"
                 >
-                  {g === 0 ? 'OFF' : `${g}W`}
-                </button>
-              ))}
+                  {bo.analog ? ANALOG_TEXT[bo.analog] : '—'}
+                </span>
+              </div>
+              <div className="wdcm-status-row">
+                <span className="pw-label">Charge</span>
+                <span
+                  className={`wdcm-status-value ${bo.charge ? CHARGE_CLASS[bo.charge] : ''}`}
+                  title="BO 0x1A4 · DeviceChargeLevel"
+                >
+                  {bo.charge ? CHARGE_TEXT[bo.charge] : '—'}
+                </span>
+              </div>
+              <div className="wdcm-status-row">
+                <span className="pw-label">Fault</span>
+                <span
+                  className={`wdcm-status-value ${bo.fault ? FAULT_CLASS[bo.fault] : ''}`}
+                  title="BO 0x1A4 · WDCFault"
+                >
+                  {bo.fault ? FAULT_TEXT[bo.fault] : '—'}
+                </span>
+              </div>
             </div>
           </div>
         </div>
@@ -173,16 +367,34 @@ export function WDCMTesting() {
             <span className="monitor-title">Phone As Key</span>
           </div>
           <div className="monitor-body">
-            <div className="wdcm-pak">
-              <span className="pw-label">Handshake</span>
-              <button
-                type="button"
-                className={`wdcm-pak-state is-${handshake}`}
-                onClick={() => setHandshake(HANDSHAKE_NEXT[handshake])}
-                title="Decision logic pending signal; click to cycle the state"
-              >
-                {HANDSHAKE_TEXT[handshake]}
-              </button>
+            <div className="wdcm-status-list">
+              <div className="wdcm-status-row">
+                <span className="pw-label">Status</span>
+                <span
+                  className={`wdcm-status-value ${shaka.paakStatus ? PAAK_CLASS[shaka.paakStatus] : ''}`}
+                  title="SHAKA 0x70 EVC_PKCM_PR1_SK_20ms · PaaKSystemStatus"
+                >
+                  {shaka.paakStatus ? PAAK_TEXT[shaka.paakStatus] : '—'}
+                </span>
+              </div>
+              <div className="wdcm-status-row">
+                <span className="pw-label">Handshake</span>
+                <span
+                  className={`wdcm-status-value ${shaka.deviceLink ? LINK_CLASS[shaka.deviceLink] : ''}`}
+                  title="SHAKA 0x123 EVC_WDCM_SP1_SH · IntContlessDevDetails"
+                >
+                  {shaka.deviceLink ? LINK_TEXT[shaka.deviceLink] : '—'}
+                </span>
+              </div>
+              <div className="wdcm-status-row">
+                <span className="pw-label">NFC Poll</span>
+                <span
+                  className={`wdcm-status-value ${shaka.nfcPollingAck ? POLLING_CLASS[shaka.nfcPollingAck] : ''}`}
+                  title="SHAKA 0x123 EVC_WDCM_SP1_SH · NFCPollingControlAck"
+                >
+                  {shaka.nfcPollingAck ? POLLING_TEXT[shaka.nfcPollingAck] : '—'}
+                </span>
+              </div>
             </div>
           </div>
         </div>
