@@ -36,7 +36,7 @@ Windows 台架上可直接双击 `start-hmi-once.bat`（自动拉起 BMCLI Web +
 | SWS Testing | 左右拨杆开关：LED 光条 + 菜单/娱乐/巡航/ADAS 监控 + CAN Trace | 前端完成，等 DBC 解码 |
 | CWCM Testing | 中央有线充电：真实 LIN15 收发（「充电」开关 = 通讯/0x3C 休眠）、背光控制、USB 口 LED 跟随信号、LIN Trace | 已接真实 LIN（XL2 CH3） |
 | WCCM-BT Testing | WCCM 蓝牙：扫描/配对/挂载真帧收发、4 路 UAC 真实出声、ANC/限幅器 + CDC Trace | 已接真实模块 |
-| WDCM Testing | 无线充电：实物图、NFC/FOD 实时状态与动画、Charging / Phone As Key 真实信号面板，底部两路独立 CAN Trace（CAN 1 / CAN 2） | 已接真实 CAN 解码（CAN 1 BO 0x1A4；CAN 2 SHAKA 0x123 / 0x70，台架暂未收到帧） |
+| WDCM Testing | 无线充电：实物图、NFC/FOD 实时状态与动画、Charging / Phone As Key 真实信号面板、右上角 TEST（NM 开关）与 PowerMode 选择，底部两路独立 CAN Trace（CAN 1 / CAN 2） | 已接真实 CAN 解码（CAN 1 BO 0x1A4；CAN 2 SHAKA 0x123 / 0x70，台架暂未收到帧） |
 
 ## WCCM-BT 的两个前提
 
@@ -59,13 +59,16 @@ Windows / SWM / CWCM 等页面的收发都走本机 **BMCLI Web**（`127.0.0.1:8
   `Config` 里选：Windows→CH4（LIN）、SWM→CH2（CAN FD 500K/2M）、CWCM→CH3（LIN 19200）、
   SWS→CH1（CAN FD），WDCM 同时用两路 CAN FD（CAN 1→CH1、CAN 2→CH2，可分别调整），映射存 localStorage。
 - SWM 页 `Connect` 会自动打开 CH2 并每 500 ms 发 NM（`0x5D6`）唤醒/保活模块；`Disconnect` 停发 NM。
+- WDCM 页两路 `Connect` 后，舞台右上角 `TEST` ON 会每 500 ms 在两路 CAN 发 NM（`0x59E`，BO GWM / SHAKA BCMA）；
+  `PowerMode` 下拉按 DBC 的 `VAL_ 180 PowerMode` 选值并在 CAN 1 周期发 `0x180 EVC_BCMA_PR06_BO_40`
+  （如 IgnitionOn_2 → `00 00 06 00 00 00 00 00`）。
 - 用 `file://` 打开时连不上（相对 `/api` 没有宿主）。
 
 ## 当前进度（2026-12-18）
 
 - 六个页面前端均已完成：WCCM-BT 接真实模块；CWCM、Windows（DRDSP）、SWM 已接真实 XL2 并在桌面 / 树莓派真机验证；
   WDCM 已放入 BO / SHAKA 两份默认 DBC 并接真实信号解码（`0x1A4` 驱动 NFC/FOD/充电面板，
-  `0x123`/`0x70` 驱动 Phone As Key；未上报显示 `—`，无模拟）；
+  `0x123`/`0x70` 驱动 Phone As Key；未上报显示 `—`，无模拟），顶部有 TEST NM 开关与 PowerMode 下发选择；
   SWS 已接 BMCLI 原始 CAN 帧与 DBC 导入，等默认 DBC 到位后做信号解码与点亮。
 - 桌面与 Pi 都已接入 XL2（CM4 / Bookworm / aarch64，仓库 `/home/jlr/Rig`）：桌面跑 BMCLI Web + 4173 预览，
   Pi 由 `deploy/kiosk.sh` 用 BMCLI Web `--web-root` 在 8080 同源托管 `dist/`，Chromium 走 XWayland 全屏（`--app --start-fullscreen`，支持 F11 退出全屏，`flock` 单实例）。

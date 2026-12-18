@@ -102,6 +102,19 @@ function channelSelector(c: any): string {
   return base ? `${base}/${c?.port}` : '';
 }
 
+/** 向指定物理通道发一帧 CAN 报文（失败静默，下一拍自动重试） */
+export async function postCanFrame(selector: string, id: string, data: string): Promise<void> {
+  try {
+    await api('/messages', {
+      method: 'POST',
+      body: JSON.stringify({ channel: selector, id, data }),
+      timeoutMs: 2000,
+    });
+  } catch {
+    /* 单次发送失败不阻塞页面 */
+  }
+}
+
 async function acquireChannel(selector: string): Promise<void> {
   const existing = leases.get(selector);
   if (existing) {
@@ -323,13 +336,7 @@ class CanLinkStore {
   private startNmWake(selector: string) {
     if (this.nmTimer !== null) return;
     const send = () => {
-      void api('/messages', {
-        method: 'POST',
-        body: JSON.stringify({ channel: selector, id: SWM_NM_ID, data: SWM_NM_DATA }),
-        timeoutMs: 2000,
-      }).catch(() => {
-        /* 单次唤醒帧失败不阻塞页面，下一拍自动重试 */
-      });
+      void postCanFrame(selector, SWM_NM_ID, SWM_NM_DATA);
     };
     send();
     this.nmTimer = window.setInterval(send, SWM_NM_INTERVAL_MS);

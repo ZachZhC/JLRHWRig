@@ -11,6 +11,10 @@
  *   0x70  EVC_PKCM_PR1_SK_20ms（PKCM 发出，WDCM 接收）：PaaKSystemStatus
  *
  * 未收到对应帧 / 信号值不在定义内时字段为 null，页面显示 —。
+ *
+ * 页面顶部测试控制发送：
+ *   TEST ON  → 两路 CAN 各每隔 500 ms 发 NM（0x59E，BO = GWM NM，SHAKA = BCMA NM）
+ *   PowerMode → CAN 1 每隔 40 ms 发 0x180 EVC_BCMA_PR06_BO_40（PowerMode 值来自 VAL_ 枚举）
  */
 import { parseHexBytes, signalValue, type DbcDatabase } from './dbc';
 
@@ -225,4 +229,40 @@ export function decodeWdcmShakaFrame(
           paakStatus: mapEnum(v('PaaKSystemStatus'), PAAK_VALUES),
         };
   return sameShaka(prev, next) ? prev : next;
+}
+
+/* ===================== 测试控制：NM / PowerMode 发送 ===================== */
+
+/** 两路 CAN 的唤醒 NM：CAN 1 = BO GWM NM，CAN 2 = SHAKA BCMA NM（均为 0x59E，DLC 8） */
+export const WDCM_NM_ID = '0x59E';
+/** AUTOSAR NM：CBV=0x10 active wakeup + source node id 0x01 */
+export const WDCM_NM_DATA = '10 01 00 00 00 00 00 00';
+export const WDCM_NM_INTERVAL_MS = 500;
+
+/** CAN 1 BO：0x180 EVC_BCMA_PR06_BO_40（40 ms），PowerMode 为 Motorola 20|5 */
+export const WDCM_POWER_MODE_ID = '0x180';
+export const WDCM_POWER_MODE_INTERVAL_MS = 40;
+
+/** VAL_ 180 PowerMode 枚举（与 public/dbc/wdcm.dbc 的 VAL_ 一致） */
+export const POWER_MODE_OPTIONS: ReadonlyArray<{ value: number; label: string }> = [
+  { value: 0, label: 'KeyOut' },
+  { value: 1, label: 'KeyRecentlyOut' },
+  { value: 2, label: 'KeyApproved_0' },
+  { value: 3, label: 'PostAccessory_0' },
+  { value: 4, label: 'Accessory_1' },
+  { value: 5, label: 'PostIgnition_1' },
+  { value: 6, label: 'IgnitionOn_2' },
+  { value: 7, label: 'Running_2' },
+  { value: 9, label: 'Crank_3' },
+];
+
+/**
+ * 构造 0x180 帧的 8 字节数据：PowerMode 占 byte2 的 bit4..0（Motorola 起始位 20、5 bit），
+ * 其余位（含 LimitedPowerMode）填 0。
+ */
+export function encodeWdcmPowerModeFrame(value: number): string {
+  const raw = Number.isFinite(value) ? Math.max(0, Math.min(31, Math.trunc(value))) : 0;
+  const bytes = new Uint8Array(8);
+  bytes[2] = raw & 0x1f;
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0').toUpperCase()).join(' ');
 }

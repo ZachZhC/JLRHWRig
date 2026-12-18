@@ -14,21 +14,32 @@
  *
  * 页面底部有两路独立的 CAN 链路 / Trace（wdcm = CAN 1，wdcm2 = CAN 2），
  * 可在顶栏 Config 分别选 XL2 通道，支持同时连接。
+ *
+ * 舞台右上角测试控制：
+ *   TEST（ON/OFF）：ON 时在两路已连接的 CAN 上每 500 ms 发 NM（0x59E）
+ *   PowerMode：按 VAL_ 180 PowerMode 选值，CAN 1 每 40 ms 发 0x180 EVC_BCMA_PR06_BO_40
  */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import wdcmImg from '../assets/wdcm.png';
 import coinImg from '../assets/uk-one-pound.png';
-import { getCanLink, type CanFrame } from '../domain/canLink';
+import { getCanLink, postCanFrame, type CanFrame } from '../domain/canLink';
 import { getDbcStore } from '../domain/dbcStore';
 import {
   EMPTY_WDCM_BO,
   EMPTY_WDCM_SHAKA,
   EMPTY_WDCM_SNAPSHOT,
+  POWER_MODE_OPTIONS,
   WDCM_BO_FRAME_ID,
+  WDCM_NM_DATA,
+  WDCM_NM_ID,
+  WDCM_NM_INTERVAL_MS,
   WDCM_PAK_FRAME_ID,
+  WDCM_POWER_MODE_ID,
+  WDCM_POWER_MODE_INTERVAL_MS,
   WDCM_SP_FRAME_ID,
   decodeWdcmBoFrame,
   decodeWdcmShakaFrame,
+  encodeWdcmPowerModeFrame,
   type WdcmAnalogSensing,
   type WdcmChargeLevel,
   type WdcmDeviceLink,
@@ -141,6 +152,27 @@ function detectText(v: boolean | null): string {
   return v ? 'DETECTED' : 'IDLE';
 }
 
+/**
+ * 周期发一帧：上一拍完成后才排下一拍，避免慢响应时请求堆叠；返回停止函数。
+ */
+function startPeriodicTx(selector: string, id: string, data: string, intervalMs: number): () => void {
+  let stopped = false;
+  let timer: number | null = null;
+  const tick = () => {
+    void postCanFrame(selector, id, data).finally(() => {
+      if (!stopped) timer = window.setTimeout(tick, intervalMs);
+    });
+  };
+  tick();
+  return () => {
+    stopped = true;
+    if (timer !== null) {
+      window.clearTimeout(timer);
+      timer = null;
+    }
+  };
+}
+
 export function WDCMTesting() {
   const boStatus = useSyncExternalStore(boLink.subscribe, () => boLink.getSnapshot().status);
   const shakaStatus = useSyncExternalStore(shakaLink.subscribe, () => shakaLink.getSnapshot().status);
@@ -150,6 +182,8 @@ export function WDCMTesting() {
   const [snap, setSnap] = useState<WdcmSnapshot>(EMPTY_WDCM_SNAPSHOT);
   const snapRef = useRef<WdcmSnapshot>(EMPTY_WDCM_SNAPSHOT);
   const rafRef = useRef<number | null>(null);
+  const [testOn, setTestOn] = useState(false);
+  const [powerMode, setPowerMode] = useState(POWER_MODE_OPTIONS[0].value);
 
   const scheduleRender = useCallback(() => {
     if (rafRef.current !== null) return;
@@ -241,6 +275,34 @@ export function WDCMTesting() {
     return off;
   }, [shakaStatus, shakaDb, scheduleRender]);
 
+  // TEST ON：两路已连接的 CAN 上每 500 ms 发 NM（BO = GWM NM 0x59E，SHAKA = BCMA NM 0x59E）
+  useEffect(() => {
+    if (!testOn) return;
+    const stops: Array<() => void> = [];
+    if (boStatus === 'open') {
+      const target = boLink.getSnapshot().target;
+      if (target) stops.push(startPeriodicTx(target, WDCM_NM_ID, WDCM_NM_DATA, WDCM_NM_INTERVAL_MS));
+    }
+    if (shakaStatus === 'open') {
+      const target = shakaLink.getSnapshot().target;
+      if (target) stops.push(startPeriodicTx(target, WDCM_NM_ID, WDCM_NM_DATA, WDCM_NM_INTERVAL_MS));
+    }
+    return () => stops.forEach((stop) => stop());
+  }, [testOn, boStatus, shakaStatus]);
+
+  // PowerMode：CAN 1 连接期间按 40 ms 周期发 0x180 EVC_BCMA_PR06_BO_40
+  useEffect(() => {
+    if (boStatus !== 'open') return;
+    const target = boLink.getSnapshot().target;
+    if (!target) return;
+    return startPeriodicTx(
+      target,
+      WDCM_POWER_MODE_ID,
+      encodeWdcmPowerModeFrame(powerMode),
+      WDCM_POWER_MODE_INTERVAL_MS,
+    );
+  }, [boStatus, powerMode]);
+
   const bo = boStatus === 'open' ? snap.bo : EMPTY_WDCM_BO;
   const shaka = shakaStatus === 'open' ? snap.shaka : EMPTY_WDCM_SHAKA;
 
@@ -257,6 +319,36 @@ export function WDCMTesting() {
     <div className="swm-page">
       {/* ===== 上半：实物图片舞台 ===== */}
       <section className="swm-stage wdcm-stage" aria-label="WDCM wireless charging module view">
+        {/* 右上角测试控制：TEST 开关发 NM，PowerMode 选值发 0x180 */}
+        <div className="wdcm-ctrl">
+          <div className="wdcm-ctrl-field">
+            <span className="wdcm-ctrl-label">TEST</span>
+            <button
+              type="button"
+              className={`wdcm-test-switch ${testOn ? 'is-on' : ''}`}
+              aria-pressed={testOn}
+              onClick={() => setTestOn((v) => !v)}
+              title="ON: send NM (0x59E) on CAN 1 and CAN 2 every 500 ms"
+            >
+              {testOn ? 'ON' : 'OFF'}
+            </button>
+          </div>
+          <div className="wdcm-ctrl-field" title="CAN 1 · 0x180 EVC_BCMA_PR06_BO_40 · PowerMode">
+            <span className="wdcm-ctrl-label">PowerMode</span>
+            <select
+              className="wdcm-pw-select"
+              value={String(powerMode)}
+              onChange={(e) => setPowerMode(Number(e.target.value))}
+              aria-label="PowerMode"
+            >
+              {POWER_MODE_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
         <div className="wdcm-head">
           <span className="wdcm-module-name">WDCM - Wireless Charging Module</span>
           <div

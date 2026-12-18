@@ -1,7 +1,14 @@
 # AGENTS.md — JLR 硬件测试台架 HMI 开发说明
 
 > 本文件是**写给接手的 AI / 开发者**的交接文档。请先完整读一遍再动代码。
-> 最后更新：2026-12-18（**WDCM 状态显示接真实 CAN 信号解码**：放入用户提供的两份 DBC ——
+> 最后更新：2026-12-18（**WDCM 顶部测试控制：TEST 开关 + PowerMode 选择**：舞台右上角新增
+> `TEST` ON/OFF 按钮（ON 时对两路已连接的 CAN 每 500 ms 发 NM `0x59E` `10 01 00 00 00 00 00 00`，
+> CAN 1 = BO GWM NM，CAN 2 = SHAKA BCMA NM）与 `PowerMode` 下拉（按 `VAL_ 180 PowerMode` 选值，
+> CAN 1 每 40 ms 发 `0x180 EVC_BCMA_PR06_BO_40`，如 IgnitionOn_2 → `00 00 06 00 00 00 00 00`）；
+> `canLink.ts` 抽出 `postCanFrame`，WDCM 发送用顺序 `setTimeout` 避免请求堆叠；
+> 真机实测 TEST ON 后 CAN 1 收到 `0x1A4`、Trace 显示 TX `0x59E` / `0x180`，CAN 2 TX `0x59E` 但台架仍无 RX）
+>
+> 2026-12-18（**WDCM 状态显示接真实 CAN 信号解码**：放入用户提供的两份 DBC ——
 > `public/dbc/wdcm.dbc`（BO / Classic CAN 500K）与 `public/dbc/wdcm2.dbc`（SHAKA / CAN FD 500K/2M）；
 > 新增 `domain/wdcm.ts`：`0x1A4 WDCM_PR_GW_1` 解码 Device / Charge / Fault / NFC / FOD，
 > `0x123 EVC_WDCM_SP1_SH` 与 `0x70 EVC_PKCM_PR1_SK_20ms` 解码 Phone As Key；
@@ -763,6 +770,14 @@ USB 输出口：下方中间 3 个 + 右下 1 个，共 4 个，**不可单独�
   - `IntContlessDevDetails` → Phone As Key · Handshake（No Device / Connected / Resetting）
   - `NFCPollingControlAck` → Phone As Key · NFC Poll（Polling Off / Polling LPCD / Pairing / Authorisation / Transport Auth）
   - 台架现状：CH2 打开后暂未收到任何帧（台架无 PKCM，SHAKA 唤醒条件未满足），三行保持 `—`
+- **舞台右上角测试控制**（`.wdcm-ctrl`，绝对定位在 `.wdcm-stage` 右上角，与居中标题行不重叠）：
+  - `TEST` ON/OFF：ON 时对已连接的两路 CAN 各每 500 ms 发 NM `0x59E`（`10 01 00 00 00 00 00 00`，
+    CAN 1 = BO GWM NM，CAN 2 = SHAKA BCMA NM）；某路未连接则该路不发，连接后自动开始
+  - `PowerMode` 下拉：选项来自 `VAL_ 180 PowerMode`（KeyOut / KeyRecentlyOut / KeyApproved_0 /
+    PostAccessory_0 / Accessory_1 / PostIgnition_1 / IgnitionOn_2 / Running_2 / Crank_3），默认 `KeyOut`；
+    CAN 1 连接期间按 40 ms 周期发 `0x180 EVC_BCMA_PR06_BO_40`（PowerMode = Motorola 20|5，占 byte2 低 5 位，
+    如 IgnitionOn_2 发 `00 00 06 00 00 00 00 00`；编码与选项在 `domain/wdcm.ts` 的 `encodeWdcmPowerModeFrame` / `POWER_MODE_OPTIONS`）
+  - 发送走 `canLink.ts` 的 `postCanFrame`（单次失败静默），顺序 `setTimeout` 保证上一拍完成再排下一拍
 - 页面上已**没有**手动模拟控件：顶部两个 NFC/FOD 状态由 `<button>` 改为只读 `<div>`，
   原 `25W / 15W / 5W / OFF` 档位与 `PENDING / SUCCEEDED / FAILED` 循环点击已删除。
 - **NFC 动画**：由 NFC Detect 为 true 驱动，卡片落到线圈圆盘中央并保持，配循环扩散涟漪 + 青色底光呼吸。
@@ -902,8 +917,8 @@ USB 输出口：下方中间 3 个 + 右下 1 个，共 4 个，**不可单独�
 - [x] **SWM 点亮（Stage 2）**：用默认 `swm.dbc` 解码真实 `0x46` → 6 个监控面板/热区（实机验证，见 §7）
 - [ ] **SWS 点亮（Stage 2）**：待 DBC 到位后用同样方式解码驱动热区/面板；
       并补 SWM/WDCM 超时全灭（目前断开时由页面直接显示 `—`，未做帧超时保持逻辑）
-- [ ] WDCM 后续：CAN 2 / SHAKA 台架唤醒与收帧（`0x123` / `0x70`）尚未打通；页面未做 NM 保活
-      （台架靠外部发 BO GWM NM `0x59E` 唤醒）；充电功率档位下发、NFC/FOD 真实触发条件仍需实车/台架验证
+- [ ] WDCM 后续：CAN 2 / SHAKA 台架收帧（`0x123` / `0x70`）尚未打通（页面 TEST ON 已能发 NM `0x59E`，
+      但 CH2 仍无 RX）；PowerMode 目前只做 CAN 1 0x180 下发，充电功率档位下发、NFC/FOD 真实触发条件仍需实车/台架验证
 - [ ] **WCCM-BT 页真机联调**：模拟已全删，页面动作全部走 `serialLink`，但只在假串口上验过状态机。
       真机要逐条确认：扫描 `0x0011`/取消 `0x0013`、配对 `0x0021`、连接 `0x0031`、
       断开 `0x0033`、挂载 `0x0041`、音量/静音 `0x2021`（蓝牙使能 `0x2001`、ANC `0x2031`、Limiter `0x2041`
