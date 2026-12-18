@@ -434,7 +434,7 @@ export function WDCMTesting() {
             title="BO 0x1A4 · LPCDDeviceDetected / AnalogSensingResult=NFC Card / NfcDiscoveryDeviceCount"
           >
             <span className="wdcm-enable-dot" />
-            <span className="wdcm-enable-label">NFC Detect</span>
+            <span className="wdcm-enable-label">NFC</span>
             <strong className="wdcm-enable-state">{detectText(nfcDetected)}</strong>
           </div>
           <div
@@ -442,7 +442,7 @@ export function WDCMTesting() {
             title="BO 0x1A4 · WDCFault = Foreign Object"
           >
             <span className="wdcm-enable-dot" />
-            <span className="wdcm-enable-label">FOD Detect</span>
+            <span className="wdcm-enable-label">FOD</span>
             <strong className="wdcm-enable-state">{detectText(fodDetected)}</strong>
           </div>
         </div>

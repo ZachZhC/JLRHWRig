@@ -1,7 +1,10 @@
 # AGENTS.md — JLR 硬件测试台架 HMI 开发说明
 
 > 本文件是**写给接手的 AI / 开发者**的交接文档。请先完整读一遍再动代码。
-> 最后更新：2026-12-18（**WDCM 右侧 Configuration Area：PowerMode / KeyScanImminent / SOTAPrepRequest**：
+> 最后更新：2026-12-18（**WDCM 顶部徽章精简**：舞台标题行两个状态徽章去掉多余的 `Detect` 字样，
+> 改为 `NFC · IDLE/DETECTED` 与 `FOD · IDLE/DETECTED`，驱动逻辑不变）
+>
+> 2026-12-18（**WDCM 右侧 Configuration Area：PowerMode / KeyScanImminent / SOTAPrepRequest**：
 > 舞台右侧原控制区改为带标题的 `Configuration Area` 面板，`TEST` 开关保留在面板上方；
 > 面板内 3 个下拉选择网络信号值并周期发送：
 > `PowerMode` → CAN 1 每 40 ms 发 `0xB4 EVC_BCMA_PR06_BO_40`（改值重发）；
@@ -770,8 +773,8 @@ USB 输出口：下方中间 3 个 + 右下 1 个，共 4 个，**不可单独�
   - `AnalogSensingResult` → Charging · Device（0 No Device / 1 NFC Card / 2 Phone / 3 Unknown）
   - `DeviceChargeLevel` → Charging · Charge（0 Not Charging / 1 Charging / 2 Fully Charged / 3 Undefined）
   - `WDCFault` → Charging · Fault（0 No Fault / 1 High Temp / 2 Foreign Object / 3 Undefined）
-  - 顶部 **NFC Detect** = `LPCDDeviceDetected === true || AnalogSensingResult === NFC Card || NfcDiscoveryDeviceCount > 0`
-  - 顶部 **FOD Detect** = `WDCFault === Foreign Object`
+  - 顶部 **NFC** 徽章 = `LPCDDeviceDetected === true || AnalogSensingResult === NFC Card || NfcDiscoveryDeviceCount > 0`
+  - 顶部 **FOD** 徽章 = `WDCFault === Foreign Object`
   - 台架实测（2026-12-18）：CH1 周期发 BO 网 GWM NM `0x59E`（`10 01 00 00 00 00 00 00`）可唤醒模块并收到 `0x1A4`
     （台架数据 `00 00 00 00 00 00 00 00`），页面显示 `IDLE / NO DEVICE / NOT CHARGING / NO FAULT`
 - **CAN 2 / SHAKA（CAN FD 500K/2M，默认 `public/dbc/wdcm2.dbc`）**：`0x123 EVC_WDCM_SP1_SH`（WDCM 发）
@@ -802,10 +805,10 @@ USB 输出口：下方中间 3 个 + 右下 1 个，共 4 个，**不可单独�
     CAN 2 Trace 有 TX `0x0A0`（DLC 64 字节、byte9=01）与 TX `0x59E`，仍无 RX
 - 页面上已**没有**手动模拟控件：顶部两个 NFC/FOD 状态由 `<button>` 改为只读 `<div>`，
   原 `25W / 15W / 5W / OFF` 档位与 `PENDING / SUCCEEDED / FAILED` 循环点击已删除。
-- **NFC 动画**：由 NFC Detect 为 true 驱动，卡片落到线圈圆盘中央并保持，配循环扩散涟漪 + 青色底光呼吸。
+- **NFC 动画**：由 NFC 为 true 驱动，卡片落到线圈圆盘中央并保持，配循环扩散涟漪 + 青色底光呼吸。
   线圈热区常量 `COIL = { left:41.5, top:58.8, width:39.06 }`。卡片宽度是线圈的 **132%**（比圆盘大一圈），
   所以涟漪终态 `scale` 必须 **> 1.32** 才不会被卡片完全挡住 —— 加大卡片要同步加大涟漪终态。
-- **FOD 异物检测**（Foreign Object Detection，WPC Qi 的标准安全机制）：由 FOD Detect 为 true 驱动，
+- **FOD 异物检测**（Foreign Object Detection，WPC Qi 的标准安全机制）：由 FOD 为 true 驱动，
   一枚金属币落到线圈偏左下，配**琥珀色**告警涟漪 + 底光呼吸（节奏比 NFC 快），角标「Foreign object · FOD」
   放在 NFC「NFC detected」角标下方（`top:126%`），两层同开时上下错开、硬币压在 NFC 卡之上。
   硬币是 `src/assets/uk-one-pound.png`（生成的 1 英镑图，白底抠成透明，256×256）。
