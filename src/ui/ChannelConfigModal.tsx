@@ -10,11 +10,11 @@ import {
   XL2_TARGETS,
   channelConfig,
   type Xl2ChannelMap,
-  type Xl2TargetPage,
+  type Xl2TargetKey,
 } from '../domain/channelConfig';
 import { cwcmLink } from '../domain/cwcmLink';
 import { windowLink } from '../domain/windowLink';
-import { getCanLink } from '../domain/canLink';
+import { getCanLink, type CanLinkPage } from '../domain/canLink';
 
 interface ChannelConfigModalProps {
   onClose: () => void;
@@ -37,20 +37,20 @@ export function ChannelConfigModal({ onClose }: ChannelConfigModalProps) {
   }, [onClose]);
 
   const device = snap.device;
-  const selectorOf = (page: Xl2TargetPage) =>
-    device ? `${device.uid}/${draft[page]}` : '—';
+  const selectorOf = (key: Xl2TargetKey) =>
+    device ? `${device.uid}/${draft[key]}` : '—';
 
   const save = () => {
-    const changed = XL2_TARGETS.filter((t) => draft[t.page] !== snap.map[t.page]).map(
-      (t) => t.page,
+    const changed = XL2_TARGETS.filter((t) => draft[t.key] !== snap.map[t.key]).map(
+      (t) => t.key,
     );
     channelConfig.save(draft);
     onClose();
     // 已连接的页面按新通道断开重连；未连接的页面保持不动，等用户点 Connect
-    for (const page of changed) {
-      if (page === 'cwcm') void cwcmLink.applyConfigChange();
-      else if (page === 'window') void windowLink.applyConfigChange();
-      else void getCanLink(page).applyConfigChange();
+    for (const key of changed) {
+      if (key === 'cwcm') void cwcmLink.applyConfigChange();
+      else if (key === 'window') void windowLink.applyConfigChange();
+      else void getCanLink(key as CanLinkPage).applyConfigChange();
     }
   };
 
@@ -94,16 +94,16 @@ export function ChannelConfigModal({ onClose }: ChannelConfigModalProps) {
 
         <div className="cfg-rows">
           {XL2_TARGETS.map((target) => (
-            <div className="cfg-row" key={target.page}>
+            <div className="cfg-row" key={target.key}>
               <span className="cfg-page">{target.label}</span>
               <span className={`cfg-bus is-${target.bus}`}>
                 {target.bus === 'can' ? 'CAN FD' : 'LIN'}
               </span>
               <select
                 className="cfg-select"
-                value={String(draft[target.page])}
+                value={String(draft[target.key])}
                 onChange={(e) =>
-                  setDraft((prev) => ({ ...prev, [target.page]: Number(e.target.value) }))
+                  setDraft((prev) => ({ ...prev, [target.key]: Number(e.target.value) }))
                 }
                 aria-label={`${target.label} XL2 channel`}
               >
@@ -117,8 +117,8 @@ export function ChannelConfigModal({ onClose }: ChannelConfigModalProps) {
                   </option>
                 ))}
               </select>
-              <span className="cfg-target" title={selectorOf(target.page)}>
-                {selectorOf(target.page)}
+              <span className="cfg-target" title={selectorOf(target.key)}>
+                {selectorOf(target.key)}
               </span>
             </div>
           ))}
@@ -129,6 +129,9 @@ export function ChannelConfigModal({ onClose }: ChannelConfigModalProps) {
           <br />
           WCCM-BT Testing uses USB serial and does not use XL2. Windows and CWCM are both LIN
           masters — give them separate channels (defaults: CWCM CH3, Windows CH4).
+          <br />
+          WDCM Testing uses two CAN FD channels at once (CAN 1 / CAN 2, defaults CH1 + CH2) —
+          both can stay connected at the same time.
         </div>
 
         <div className="cfg-note">

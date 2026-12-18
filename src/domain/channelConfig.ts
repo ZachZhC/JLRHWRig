@@ -11,6 +11,8 @@
  * 换一台 XL2 或换 USB 口后配置仍然按 CH 编号对上，不需要改这里。
  */
 export type Xl2TargetPage = 'window' | 'swm' | 'sws' | 'cwcm' | 'wdcm';
+/** WDCM 测试需要同时接两路 CAN，第二路用独立的 key（wdcm2） */
+export type Xl2TargetKey = Xl2TargetPage | 'wdcm2';
 export type Xl2Bus = 'can' | 'lin';
 
 export interface Xl2ChannelInfo {
@@ -30,31 +32,33 @@ export const XL2_CHANNELS: Xl2ChannelInfo[] = [
 ];
 
 export interface Xl2TargetInfo {
-  page: Xl2TargetPage;
+  key: Xl2TargetKey;
   label: string;
   bus: Xl2Bus;
 }
 
-/** Config 弹窗里按页面顺序列出的 XL2 页面 */
+/** Config 弹窗里按页面顺序列出的 XL2 目标（WDCM 占两路 CAN） */
 export const XL2_TARGETS: Xl2TargetInfo[] = [
-  { page: 'window', label: 'Windows Testing', bus: 'lin' },
-  { page: 'swm', label: 'SWM Testing', bus: 'can' },
-  { page: 'sws', label: 'SWS Testing', bus: 'can' },
-  { page: 'cwcm', label: 'CWCM Testing', bus: 'lin' },
-  { page: 'wdcm', label: 'WDCM Testing', bus: 'can' },
+  { key: 'window', label: 'Windows Testing', bus: 'lin' },
+  { key: 'swm', label: 'SWM Testing', bus: 'can' },
+  { key: 'sws', label: 'SWS Testing', bus: 'can' },
+  { key: 'cwcm', label: 'CWCM Testing', bus: 'lin' },
+  { key: 'wdcm', label: 'WDCM Testing · CAN 1', bus: 'can' },
+  { key: 'wdcm2', label: 'WDCM Testing · CAN 2', bus: 'can' },
 ];
 
-export type Xl2ChannelMap = Record<Xl2TargetPage, number>;
+export type Xl2ChannelMap = Record<Xl2TargetKey, number>;
 
 const STORAGE_KEY = 'hmi.xl2-channels.v1';
 
-/** 默认：Windows→CH4，CWCM→CH3，SWM 接 CAN2→CH2，SWS/WDCM 暂用 CH1 */
+/** 默认：Windows→CH4，CWCM→CH3，SWM→CH2，SWS→CH1，WDCM 两路 CAN 用 CH1+CH2 */
 export const DEFAULT_XL2_CHANNELS: Xl2ChannelMap = {
   window: 3,
   swm: 1,
   sws: 0,
   cwcm: 2,
   wdcm: 0,
+  wdcm2: 1,
 };
 
 export interface Xl2Device {
@@ -73,7 +77,7 @@ export interface ChannelConfigSnapshot {
 }
 
 export interface Xl2ResolvedChannel {
-  page: Xl2TargetPage;
+  key: Xl2TargetKey;
   port: number;
   /** 可直接传给 BMCLI /channels、/messages 的物理选择器 */
   selector: string;
@@ -85,8 +89,8 @@ function channelInfo(port: number): Xl2ChannelInfo | undefined {
   return XL2_CHANNELS.find((c) => c.port === port);
 }
 
-function targetInfo(page: Xl2TargetPage): Xl2TargetInfo | undefined {
-  return XL2_TARGETS.find((t) => t.page === page);
+function targetInfo(key: Xl2TargetKey): Xl2TargetInfo | undefined {
+  return XL2_TARGETS.find((t) => t.key === key);
 }
 
 /** 校验并补齐映射：某页存的通道与页面总线类型不符时回退默认值 */
@@ -94,10 +98,10 @@ function sanitizeMap(raw: unknown): Xl2ChannelMap {
   const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const next = { ...DEFAULT_XL2_CHANNELS };
   for (const target of XL2_TARGETS) {
-    const value = src[target.page];
+    const value = src[target.key];
     if (typeof value === 'number' && Number.isInteger(value)) {
       const ch = channelInfo(value);
-      if (ch && ch.bus === target.bus) next[target.page] = value;
+      if (ch && ch.bus === target.bus) next[target.key] = value;
     }
   }
   return next;
@@ -234,15 +238,15 @@ class ChannelConfigStore {
   }
 
   /** 把页面配置解析成物理选择器；XL2 不在时返回 null */
-  resolve(page: Xl2TargetPage): Xl2ResolvedChannel | null {
+  resolve(key: Xl2TargetKey): Xl2ResolvedChannel | null {
     const device = this.snapshot.device;
     if (!device) return null;
-    const target = targetInfo(page);
-    const port = this.snapshot.map[page];
+    const target = targetInfo(key);
+    const port = this.snapshot.map[key];
     const ch = channelInfo(port);
     if (!target || !ch || ch.bus !== target.bus) return null;
     return {
-      page,
+      key,
       port,
       selector: `${device.uid}/${port}`,
       label: `XL2 CH${ch.number} (${ch.busLabel})`,

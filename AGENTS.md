@@ -1,7 +1,13 @@
 # AGENTS.md — JLR 硬件测试台架 HMI 开发说明
 
 > 本文件是**写给接手的 AI / 开发者**的交接文档。请先完整读一遍再动代码。
-> 最后更新：2026-12-17（**树莓派流畅度诊断与优化**：实测 CM4 无降频/欠压（`get_throttled=0x0`、1.5 GHz、56 °C、
+> 最后更新：2026-12-18（**WDCM 支持同时接入两路 CAN**：`channelConfig.ts` 新增 `wdcm2` 目标，
+> Config 弹窗拆成 `WDCM Testing · CAN 1` / `CAN 2` 两行（默认 CH1+CH2，可分别改 CH1/CH2）；
+> `canLink.ts` 增加独立的 `wdcm2` store，`dbcStore.ts` / `CanTrace` 支持第二个 DBC（`wdcm2`、
+> `hmi.dbc.v1.wdcm2`、默认 `public/dbc/wdcm2.dbc`）；WDCM 页底部并排两个 `CanTrace`，
+> 两路可同时 Connect / Disconnect、各自 Import DBC，页面其余 NFC/FOD/档位仍为前端模拟）
+>
+> 2026-12-17（**树莓派流畅度诊断与优化**：实测 CM4 无降频/欠压（`get_throttled=0x0`、1.5 GHz、56 °C、
 > 内存充足），根因是软件渲染（`gbm_wrapper.cc Failed to export buffer to dma_buf`）下无限 CSS 动画强制持续出帧：
 > 顶栏 Config 呼吸点（每页常驻）空载就占 renderer ~32% + gpu ~25%，SWM/SWS 激活光晕 `glow-pulse` 同理；
 > 已把 `.chip .dot`、`.hotspot-glow` 改为静态，空载 renderer 32%→~6%、gpu 25%→~6%，
@@ -289,7 +295,7 @@ src/
     channelConfig.ts   XL2 通道配置：页面→CH 端口映射（localStorage `hmi.xl2-channels.v1`）、/devices 查 UID、解析物理选择器 `<UID>/<port>`
     cwcmLink.ts        CWCM LIN 链路（BMCLI Web）：按 Config 选择器开主通道、充电开关（唤醒脉冲 / 70 ms 周期 / 0x3C 休眠）、Trace 快照
     windowLink.ts      Windows LIN 链路（BMCLI Web，模拟 DRDM 主节点）：9.6k/LIN 2.1/enhanced，周期 0x26 + 读 0x20、连上轮询 0x24 拼零件号、拨杆解码与背光状态
-    canLink.ts         CAN 链路（BMCLI Web）：每页独立 store（swm/sws/wdcm）、按 Config 选择器 open/DELETE（带租约）、SSE 订阅原始帧、200 帧缓冲 + 200 ms 批量通知（另有 subscribeFrames 逐帧实时回调）
+    canLink.ts         CAN 链路（BMCLI Web）：每路独立 store（swm/sws/wdcm/wdcm2）、按 Config 选择器 open/DELETE（带租约）、SSE 订阅原始帧、200 帧缓冲 + 200 ms 批量通知（另有 subscribeFrames 逐帧实时回调）
     dbc.ts             DBC 解析：BO_/SG_/VAL_，Intel/Motorola、有符号、factor/offset；mux、SG_MUL_VAL_、
                        CAN FD（VFrameFormat）、SIG_VALTYPE_ 都会进警告；坏行不静默丢
     dbcStore.ts        每页一份的 DBC：导入的存 localStorage（hmi.dbc.v1.<page>），没导入时加载 public/dbc/<page>.dbc
@@ -307,11 +313,11 @@ src/
     CarFigure.tsx      中央车辆俯视图（只是一个 <img> + 文字）
     SWMTesting.tsx     方向盘页
     SWSTesting.tsx     拨杆页
-    CanTrace.tsx       三页共用的 CAN Trace：显示 Config 通道 / 连接 / 原始帧 / Input DBC 与自检条
+    CanTrace.tsx       共用的 CAN Trace（SWM / SWS / WDCM 两路）：显示 Config 通道 / 连接 / 原始帧 / Input DBC 与自检条
     TraceFileBar.tsx   Trace 头栏下的文件自检条（DBC/LDF 共用；`compact` = Windows 窄列形态）
     CWCMTesting.tsx    中央有线充电页（LIN Trace 头栏带 Input LDF）
     BTAudioTesting.tsx 蓝牙耳机音频页
-    WDCMTesting.tsx    无线充电页（实物图 + NFC 动画 + 档位/Phone As Key，状态暂用 useState；CAN Trace 与 DBC 导入已接）
+    WDCMTesting.tsx    无线充电页（实物图 + NFC 动画 + 档位/Phone As Key，状态暂用 useState；底部并排 CAN 1 / CAN 2 两路 Trace 与独立 DBC 导入）
     EventLog.tsx       车窗页 LIN Trace：直接显示 windowLink 真实帧（TX 0x26 / RX 0x20 / 0x24 / SYS），头栏带 Input LDF，紧凑自检条
     Telemetry.tsx      车窗页右侧状态条
 deploy/                台架部署脚本（Windows / 树莓派 kiosk）
@@ -450,9 +456,12 @@ class BenchStore {
 
 - 顶栏右上角 `Config` 按钮（原 `SIM INPUT` chip 改的）打开 `ui/ChannelConfigModal.tsx`。
 - 页面与总线映射在 `domain/channelConfig.ts` 的 `XL2_TARGETS`：Windows / CWCM = LIN，
-  SWM / SWS / WDCM = CAN；`XL2_CHANNELS` 固定 CH1/CH2 = CAN FD（端口 0/1）、CH3/CH4 = LIN（端口 2/3）。
-- localStorage 只存 CH 端口号（key `hmi.xl2-channels.v1`），默认 `{window:3, swm:1, sws:0, cwcm:2, wdcm:0}`
-  （Windows CH4 / CWCM CH3 / SWM CH2 / SWS、WDCM CH1）；`sanitizeMap` 会把总线类型不符的值回退默认。
+  SWM / SWS / WDCM / WDCM CAN 2 = CAN；`XL2_CHANNELS` 固定 CH1/CH2 = CAN FD（端口 0/1）、CH3/CH4 = LIN（端口 2/3）。
+- WDCM 需要两路 CAN 同时接入，因此有 `wdcm` 与 `wdcm2` 两个 target/key（`Xl2TargetKey`），
+  Config 显示两行 `WDCM Testing · CAN 1 / CAN 2`；对应两个独立 `CanLinkStore` 与两份独立 DBC。
+- localStorage 只存 CH 端口号（key `hmi.xl2-channels.v1`），默认
+  `{window:3, swm:1, sws:0, cwcm:2, wdcm:0, wdcm2:1}`（Windows CH4 / CWCM CH3 / SWM CH2 / SWS CH1 /
+  WDCM CAN1 CH1 + CAN2 CH2）；`sanitizeMap` 会把总线类型不符的值回退默认（老浏览器缺 `wdcm2` 时自动取默认 CH2）。
   旧浏览器里如果存过 `swm:0`，需要点 Config 把 SWM Testing 改到 CH2 才生效。
   Windows 与 CWCM 都是 LIN 主节点，需分配不同通道（默认已错开 CH4 / CH3）。
 - 物理选择器由 `GET /api/v1/devices` 取当前 XL2 的 UID 后拼成 `<UID>/<port>`（当前
@@ -467,8 +476,9 @@ class BenchStore {
 
 #### CAN 链路（2026-12-17 改版，`domain/canLink.ts` + `ui/CanTrace.tsx`）
 
-- SWM / SWS / WDCM **各有一份独立的 `CanLinkStore`**（`getCanLink(page)`），互不共享订阅，
-  通道由各页在 Config 里独立选择（可都选 CH1，也可分开 CH1/CH2）。
+- SWM / SWS / WDCM / WDCM CAN 2 **各有一份独立的 `CanLinkStore`**（`getCanLink(page)`，`page` 为
+  `swm | sws | wdcm | wdcm2`），互不共享订阅；WDCM 页把两路同时展示并各自 Connect/Disconnect，
+  通道由各页在 Config 里独立选择（WDCM 默认 CH1+CH2）。
 - 点击 Connect：`channelConfig.ensureDevice()` → `resolve(page)` 得物理选择器 → 先 `GET /channels`
   看是否已有 `open && bus==='can'` 的同选择器通道，没有就 `POST /channels`：
   `{channel, mode:'normal', nominal_bitrate:'500K', termination:'120'}`（**CAN 仲裁波特率参数名是
@@ -484,9 +494,9 @@ class BenchStore {
 
 #### DBC 导入（每页一份，2026-11-27）
 
-- SWM / SWS / WDCM 用的不是同一份 DBC，所以**按页独立**：Trace 头栏最右 `Input DBC`，
-  导入的文件按页存 localStorage（`hmi.dbc.v1.<page>`），两页互不串。
-- 没导入过 → 尝试 `public/dbc/<page>.dbc`；没有就显示 `No DBC`（不点亮任何键）。
+- SWM / SWS / WDCM / WDCM CAN 2 用的不是同一份 DBC，所以**按页独立**：Trace 头栏最右 `Input DBC`，
+  导入的文件按 key 存 localStorage（`hmi.dbc.v1.<page>`，WDCM 第二路为 `hmi.dbc.v1.wdcm2`），互不串。
+- 没导入过 → 尝试 `public/dbc/<page>.dbc`（WDCM 两路分别为 `wdcm.dbc` / `wdcm2.dbc`）；没有就显示 `No DBC`（不点亮任何键）。
 - 自检条在 Trace 头栏下方：文件名 / N msg / M sig / 警告数；点警告展开逐条（中文诊断）。
   坏行、VAL_ 引用不存在的报文/信号、mux、SG_MUL_VAL_、SIG_VALTYPE_ 都会列出来；CAN FD 已支持解码，不再告警。
 - 解析在 `domain/dbc.ts`，只承诺 DBC 的标准子集；不认识的段跳过，但**不允许静默丢弃定义**。
@@ -739,8 +749,10 @@ USB 输出口：下方中间 3 个 + 右下 1 个，共 4 个，**不可单独�
 - **Phone As Key**：一行 `Handshake` 状态栏，取值 `PENDING / SUCCEEDED / FAILED`，
   默认 PENDING。判定逻辑未定，点击状态栏在三种值间循环以便演示。
   红/琥珀/青都在 `:root`（新增 `--danger: #e4635c` 表示硬失败）。
-- CAN Trace 与 SWM/SWS 共用 `ui/CanTrace.tsx`（通道 / 连接 / 原始帧 / `Input DBC`），
-  DBC 按页独立（`wdcm.dbc`），目前只载入不自检点亮。
+- **两路 CAN 同时接入**：页面底部 `.wdcm-traces` 并排放两个 `ui/CanTrace.tsx`
+  （`page="wdcm"` 标题 `CAN 1 Trace`、`page="wdcm2"` 标题 `CAN 2 Trace`），
+  两路各自独立 Connect/Disconnect、各自 `Input DBC`（`wdcm.dbc` / `wdcm2.dbc`，`hmi.dbc.v1.wdcm2`），
+  可同时在 Config 里选 CH1/CH2 并同时连接；目前只做原始帧显示与 DBC 载入，信号解码仍未接。
 
 ---
 
@@ -887,7 +899,7 @@ USB 输出口：下方中间 3 个 + 右下 1 个，共 4 个，**不可单独�
       （LDF 已在页面上载入：0x21–0x27 + 0x3C/0x3D，17 帧 / 97 信号，`domain/ldf.ts` 已解析出
       factor/offset/枚举，差信号解码 + 行内展开 + 信号监视表）；
       进阶可选：用 BMCLI `/messages/stream`（SSE，硬件时戳 + gap 事件）替代现在的软件时戳同步事务
-- [x] **XL2 已到（2026-12-17）**：页面通道改由顶栏 Config 选择（默认 Windows→CH4、SWM/SWS/WDCM→CH1、CWCM→CH3），
+- [x] **XL2 已到（2026-12-17）**：页面通道改由顶栏 Config 选择（默认 Windows→CH4、SWM→CH2、SWS→CH1、CWCM→CH3、WDCM CAN1/2→CH1+CH2），
       物理选择器用 `/devices` 的 UID 动态拼；`.bmcli` 里的逻辑网绑定只保留给命令行工具使用
       （Pi 上还需要时再 `bmcli bench init --network=... --channel=<SN/port>`）
 - [ ] 接真实硬件：树莓派 GPIO（若还有其它节点需要）、CAN 收发（LIN 已走 XL2 方案）

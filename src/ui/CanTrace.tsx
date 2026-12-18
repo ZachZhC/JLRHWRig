@@ -44,7 +44,7 @@ const FrameRow = memo(function FrameRow({ f }: { f: CanFrame }) {
 });
 
 /** memo：父页面（如 SWM 面板状态频繁变化）重渲染时不带动 200 行 Trace 重新 reconcile */
-export const CanTrace = memo(function CanTrace({ page }: { page: DbcPage }) {
+export const CanTrace = memo(function CanTrace({ page, title = 'CAN Trace' }: { page: DbcPage; title?: string }) {
   const link = getCanLink(page);
   const s = useSyncExternalStore(link.subscribe, link.getSnapshot);
   const cfg = useSyncExternalStore(channelConfig.subscribe, channelConfig.getSnapshot);
@@ -74,7 +74,7 @@ export const CanTrace = memo(function CanTrace({ page }: { page: DbcPage }) {
     <div className="sws-trace">
       <div className="sws-trace-head">
         <span className={`sws-trace-dot can-dot is-${s.status}`} />
-        <span className="sws-trace-title">CAN Trace</span>
+        <span className="sws-trace-title">{title}</span>
         <span className="sws-trace-sub" title={s.error || undefined}>
           · {statusText(s.status)}
         </span>

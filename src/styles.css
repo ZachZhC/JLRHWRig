@@ -1711,6 +1711,21 @@ button {
   min-height: 150px;
 }
 
+/* WDCM 两路 CAN Trace 并排，舞台与监控面板布局保持不变 */
+.wdcm-traces {
+  flex: 0 0 170px;
+  min-height: 150px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.wdcm-traces > .sws-trace {
+  grid-column: auto;
+  min-height: 0;
+  height: 100%;
+}
+
 .monitor {
   --accent: #2fd5c3;
   border: 1px solid var(--line);

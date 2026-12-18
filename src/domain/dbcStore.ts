@@ -11,7 +11,7 @@
 import { parseDbc, type DbcDatabase } from './dbc';
 import { createFileStore, type ParsedFile, type RuntimeFileStore } from './fileStore';
 
-export type DbcPage = 'swm' | 'sws' | 'wdcm';
+export type DbcPage = 'swm' | 'sws' | 'wdcm' | 'wdcm2';
 
 function parse(text: string, fileName: string): ParsedFile<DbcDatabase> {
   const db = parseDbc(text, fileName);

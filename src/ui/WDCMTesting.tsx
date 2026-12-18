@@ -9,6 +9,9 @@
  *
  * 充电档位与 Phone As Key 目前只做前端：档位由测试人员手动选，
  * 握手状态判定逻辑都等信号定义到位，届时把这里的 useState 换成状态机快照。
+ *
+ * 页面底部有两路独立的 CAN 链路 / Trace（wdcm = CAN 1，wdcm2 = CAN 2），
+ * 可在顶栏 Config 分别选 XL2 通道，支持同时连接。
  */
 import { useEffect, useState } from 'react';
 import wdcmImg from '../assets/wdcm.png';
@@ -185,8 +188,11 @@ export function WDCMTesting() {
         </div>
       </section>
 
-      {/* CAN Trace */}
-      <CanTrace page="wdcm" />
+      {/* 两路 CAN 同时接入，各自独立连接 / Trace / DBC */}
+      <div className="wdcm-traces">
+        <CanTrace page="wdcm" title="CAN 1 Trace" />
+        <CanTrace page="wdcm2" title="CAN 2 Trace" />
+      </div>
     </div>
   );
 }

@@ -12,7 +12,7 @@
  * 通道租约（引用计数）：如果通道是页面打开的，最后一个用它的页面断开时才 DELETE；
  * 如果通道原本就是 BMCLI/命令行开的（或被别的页面共用），断开时不删。
  */
-import { channelConfig, type Xl2TargetPage } from './channelConfig';
+import { channelConfig, type Xl2TargetKey } from './channelConfig';
 
 const API = '/api/v1';
 const MAX_FRAMES = 200;
@@ -43,7 +43,7 @@ export interface CanFrame {
 
 export type CanLinkStatus = 'idle' | 'connecting' | 'open' | 'error';
 
-export type CanLinkPage = Extract<Xl2TargetPage, 'swm' | 'sws' | 'wdcm'>;
+export type CanLinkPage = Extract<Xl2TargetKey, 'swm' | 'sws' | 'wdcm' | 'wdcm2'>;
 
 export interface CanLinkSnapshot {
   status: CanLinkStatus;
@@ -365,6 +365,7 @@ const stores: Record<CanLinkPage, CanLinkStore> = {
   swm: new CanLinkStore('swm'),
   sws: new CanLinkStore('sws'),
   wdcm: new CanLinkStore('wdcm'),
+  wdcm2: new CanLinkStore('wdcm2'),
 };
 
 export function getCanLink(page: CanLinkPage): CanLinkStore {
