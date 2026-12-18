@@ -16,11 +16,14 @@
  * 可在顶栏 Config 分别选 XL2 通道，支持同时连接。
  *
  * 舞台右侧测试控制：
- *   TEST（ON/OFF）：ON 时在两路已连接的 CAN 上每 500 ms 发 NM（0x59E）
+ *   TEST（滑动开关）：ON 时自动连接两路 CAN（wdcm / wdcm2）并每 500 ms 发 NM（0x59E）；OFF 时自动断开两路
  *   Configuration Area：
  *     PowerMode → 按 VAL_ 180 选值，CAN 1 每 40 ms 发 0xB4 EVC_BCMA_PR06_BO_40
  *     KeyScanImminent → 按 VAL_ 1019 选值，CAN 1 每 1000 ms 发 0x3FB Virtual_RFA_PR_GW_1
  *     SOTAPrepRequest → 按 VAL_ 160 选值，CAN 2 每 40 ms 发 0x0A0 EVC_BCMA_PR1_SK_40ms（CAN FD 64 字节）
+ *     PKCM SIM（默认 OFF）→ 开启后：0x121 EVC_PKCM_SP1_SK 仅 OnChange 发送（变化时连发 3 帧、只置更新信号 UB），
+ *                            0x70 EVC_PKCM_PR1_SK_20ms 每 20 ms 周期发送（PaaKSystemStatus）；
+ *                            关闭时两帧都不发送，保持“无 PKCM”的台架行为
  */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import wdcmImg from '../assets/wdcm.png';
@@ -32,6 +35,10 @@ import {
   EMPTY_WDCM_SHAKA,
   EMPTY_WDCM_SNAPSHOT,
   KEY_SCAN_IMMINENT_OPTIONS,
+  LIMITED_POWER_MODE_OPTIONS,
+  NFC_POLLING_OPTIONS,
+  NFC_TEAR_DOWN_OPTIONS,
+  PAAK_SYSTEM_STATUS_OPTIONS,
   POWER_MODE_OPTIONS,
   SOTA_PREP_OPTIONS,
   WDCM_BO_FRAME_ID,
@@ -41,6 +48,11 @@ import {
   WDCM_NM_ID,
   WDCM_NM_INTERVAL_MS,
   WDCM_PAK_FRAME_ID,
+  WDCM_PKCM_PR1_ID,
+  WDCM_PKCM_PR1_INTERVAL_MS,
+  WDCM_PKCM_SP1_BURST_COUNT,
+  WDCM_PKCM_SP1_BURST_INTERVAL_MS,
+  WDCM_PKCM_SP1_ID,
   WDCM_POWER_MODE_ID,
   WDCM_POWER_MODE_INTERVAL_MS,
   WDCM_SOTA_PREP_ID,
@@ -49,6 +61,8 @@ import {
   decodeWdcmBoFrame,
   decodeWdcmShakaFrame,
   encodeKeyScanImminentFrame,
+  encodePkcmPr1Frame,
+  encodePkcmSp1Frame,
   encodeSotaPrepFrame,
   encodeWdcmPowerModeFrame,
   type WdcmAnalogSensing,
@@ -184,6 +198,88 @@ function startPeriodicTx(selector: string, id: string, data: string, intervalMs:
   };
 }
 
+/** OnChange 帧突发发送：连续发 count 帧（间隔 intervalMs）后自动停止；返回取消函数 */
+function startBurstTx(
+  selector: string,
+  id: string,
+  data: string,
+  count: number,
+  intervalMs: number,
+): () => void {
+  let stopped = false;
+  let timer: number | null = null;
+  let sent = 0;
+  const tick = () => {
+    if (stopped) return;
+    void postCanFrame(selector, id, data).finally(() => {
+      if (stopped) return;
+      sent += 1;
+      if (sent >= count) return;
+      timer = window.setTimeout(tick, intervalMs);
+    });
+  };
+  tick();
+  return () => {
+    stopped = true;
+    if (timer !== null) {
+      window.clearTimeout(timer);
+      timer = null;
+    }
+  };
+}
+
+interface ConfigSelectProps {
+  title: string;
+  label: string;
+  options: ReadonlyArray<{ value: number; label: string }>;
+  value: number;
+  onChange: (value: number) => void;
+}
+
+/** Configuration Area 单格：两列排布，值仍用下拉框选择 */
+function ConfigSelect({ title, label, options, value, onChange }: ConfigSelectProps) {
+  return (
+    <label className="wdcm-config-item" title={title}>
+      <span className="wdcm-config-label">{label}</span>
+      <select
+        className="wdcm-config-select"
+        value={String(value)}
+        onChange={(e) => onChange(Number(e.target.value))}
+      >
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.value} · {o.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+interface SlideSwitchProps {
+  on: boolean;
+  onChange: (on: boolean) => void;
+  title?: string;
+}
+
+/** 滑动开关：左 OFF / 右 ON，滑到右侧变红表示已开启 */
+function SlideSwitch({ on, onChange, title }: SlideSwitchProps) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      className={`wdcm-slide-switch ${on ? 'is-on' : ''}`}
+      onClick={() => onChange(!on)}
+      title={title}
+    >
+      <span className="wdcm-slide-knob" />
+      <span className="wdcm-slide-opt wdcm-slide-off">OFF</span>
+      <span className="wdcm-slide-opt wdcm-slide-on">ON</span>
+    </button>
+  );
+}
+
 export function WDCMTesting() {
   const boStatus = useSyncExternalStore(boLink.subscribe, () => boLink.getSnapshot().status);
   const shakaStatus = useSyncExternalStore(shakaLink.subscribe, () => shakaLink.getSnapshot().status);
@@ -195,8 +291,21 @@ export function WDCMTesting() {
   const rafRef = useRef<number | null>(null);
   const [testOn, setTestOn] = useState(false);
   const [powerMode, setPowerMode] = useState(POWER_MODE_OPTIONS[0].value);
+  const [limitedPowerMode, setLimitedPowerMode] = useState(LIMITED_POWER_MODE_OPTIONS[0].value);
   const [keyScanImminent, setKeyScanImminent] = useState(KEY_SCAN_IMMINENT_OPTIONS[0].value);
   const [sotaPrepRequest, setSotaPrepRequest] = useState(SOTA_PREP_OPTIONS[0].value);
+  // PKCM SIM 默认关闭：不发 0x121 / 0x70，保持无 PKCM 的默认 NFC 行为
+  const [pkcmSimOn, setPkcmSimOn] = useState(false);
+  // 默认轮询值为 1 · Polling LPCD（贴近车辆正常状态）
+  const [nfcPollingControl, setNfcPollingControl] = useState(1);
+  const [nfcPollingTargeted, setNfcPollingTargeted] = useState(1);
+  const [nfcTearDown, setNfcTearDown] = useState(NFC_TEAR_DOWN_OPTIONS[0].value);
+  const [paakSystemStatus, setPaakSystemStatus] = useState(PAAK_SYSTEM_STATUS_OPTIONS[0].value);
+  const pkcmSp1LastRef = useRef<{
+    control: number;
+    targeted: number;
+    tearDown: number;
+  } | null>(null);
 
   const scheduleRender = useCallback(() => {
     if (rafRef.current !== null) return;
@@ -288,6 +397,17 @@ export function WDCMTesting() {
     return off;
   }, [shakaStatus, shakaDb, scheduleRender]);
 
+  const handleTestToggle = useCallback((next: boolean) => {
+    setTestOn(next);
+    if (next) {
+      void boLink.connect();
+      void shakaLink.connect();
+    } else {
+      void boLink.disconnect();
+      void shakaLink.disconnect();
+    }
+  }, []);
+
   // TEST ON：两路已连接的 CAN 上每 500 ms 发 NM（BO = GWM NM 0x59E，SHAKA = BCMA NM 0x59E）
   useEffect(() => {
     if (!testOn) return;
@@ -303,7 +423,7 @@ export function WDCMTesting() {
     return () => stops.forEach((stop) => stop());
   }, [testOn, boStatus, shakaStatus]);
 
-  // PowerMode：CAN 1 连接期间按 40 ms 周期发 0xB4 EVC_BCMA_PR06_BO_40
+  // PowerMode / LimitedPowerMode：CAN 1 连接期间按 40 ms 周期发 0xB4 EVC_BCMA_PR06_BO_40
   useEffect(() => {
     if (boStatus !== 'open') return;
     const target = boLink.getSnapshot().target;
@@ -311,10 +431,10 @@ export function WDCMTesting() {
     return startPeriodicTx(
       target,
       WDCM_POWER_MODE_ID,
-      encodeWdcmPowerModeFrame(powerMode),
+      encodeWdcmPowerModeFrame(powerMode, limitedPowerMode, boDb),
       WDCM_POWER_MODE_INTERVAL_MS,
     );
-  }, [boStatus, powerMode]);
+  }, [boStatus, powerMode, limitedPowerMode, boDb]);
 
   // KeyScanImminent：CAN 1 连接期间按 1000 ms 周期发 0x3FB Virtual_RFA_PR_GW_1
   useEffect(() => {
@@ -324,10 +444,10 @@ export function WDCMTesting() {
     return startPeriodicTx(
       target,
       WDCM_KEY_SCAN_ID,
-      encodeKeyScanImminentFrame(keyScanImminent),
+      encodeKeyScanImminentFrame(keyScanImminent, boDb),
       WDCM_KEY_SCAN_INTERVAL_MS,
     );
-  }, [boStatus, keyScanImminent]);
+  }, [boStatus, keyScanImminent, boDb]);
 
   // SOTAPrepRequest：CAN 2 连接期间按 40 ms 周期发 0x0A0 EVC_BCMA_PR1_SK_40ms（CAN FD 64 字节）
   useEffect(() => {
@@ -337,10 +457,55 @@ export function WDCMTesting() {
     return startPeriodicTx(
       target,
       WDCM_SOTA_PREP_ID,
-      encodeSotaPrepFrame(sotaPrepRequest),
+      encodeSotaPrepFrame(sotaPrepRequest, shakaDb),
       WDCM_SOTA_PREP_INTERVAL_MS,
     );
-  }, [shakaStatus, sotaPrepRequest]);
+  }, [shakaStatus, sotaPrepRequest, shakaDb]);
+
+  // PKCM SIM 0x121：OnChange 事件帧，仅在 PKCM SIM 开启且值变化时连发几帧，只置更新信号对应 UB
+  useEffect(() => {
+    if (!pkcmSimOn || shakaStatus !== 'open') {
+      pkcmSp1LastRef.current = null;
+      return;
+    }
+    const target = shakaLink.getSnapshot().target;
+    if (!target) return;
+    const last = pkcmSp1LastRef.current;
+    const flags =
+      last === null
+        ? { pollingControl: true, pollingTargeted: true, tearDown: nfcTearDown === 1 }
+        : {
+            pollingControl: last.control !== nfcPollingControl,
+            pollingTargeted: last.targeted !== nfcPollingTargeted,
+            tearDown: last.tearDown !== nfcTearDown,
+          };
+    if (!flags.pollingControl && !flags.pollingTargeted && !flags.tearDown) return;
+    pkcmSp1LastRef.current = {
+      control: nfcPollingControl,
+      targeted: nfcPollingTargeted,
+      tearDown: nfcTearDown,
+    };
+    return startBurstTx(
+      target,
+      WDCM_PKCM_SP1_ID,
+      encodePkcmSp1Frame(nfcPollingControl, nfcPollingTargeted, nfcTearDown, flags),
+      WDCM_PKCM_SP1_BURST_COUNT,
+      WDCM_PKCM_SP1_BURST_INTERVAL_MS,
+    );
+  }, [pkcmSimOn, shakaStatus, nfcPollingControl, nfcPollingTargeted, nfcTearDown]);
+
+  // PKCM SIM 0x70：开启后 CAN 2 连接期间按 20 ms 周期发 EVC_PKCM_PR1_SK_20ms（关闭时不发）
+  useEffect(() => {
+    if (!pkcmSimOn || shakaStatus !== 'open') return;
+    const target = shakaLink.getSnapshot().target;
+    if (!target) return;
+    return startPeriodicTx(
+      target,
+      WDCM_PKCM_PR1_ID,
+      encodePkcmPr1Frame(paakSystemStatus, shakaDb),
+      WDCM_PKCM_PR1_INTERVAL_MS,
+    );
+  }, [pkcmSimOn, shakaStatus, paakSystemStatus, shakaDb]);
 
   const bo = boStatus === 'open' ? snap.bo : EMPTY_WDCM_BO;
   const shaka = shakaStatus === 'open' ? snap.shaka : EMPTY_WDCM_SHAKA;
@@ -362,69 +527,89 @@ export function WDCMTesting() {
         <div className="wdcm-side">
           <div className="wdcm-ctrl-field wdcm-test-field">
             <span className="wdcm-ctrl-label">TEST</span>
-            <button
-              type="button"
-              className={`wdcm-test-switch ${testOn ? 'is-on' : ''}`}
-              aria-pressed={testOn}
-              onClick={() => setTestOn((v) => !v)}
-              title="ON: send NM (0x59E) on CAN 1 and CAN 2 every 500 ms"
-            >
-              {testOn ? 'ON' : 'OFF'}
-            </button>
+            <SlideSwitch
+              on={testOn}
+              onChange={handleTestToggle}
+              title="ON: 自动连接 CAN 1 / CAN 2 并每 500 ms 发送 NM (0x59E)；OFF: 自动断开两路 CAN"
+            />
           </div>
           <aside className="wdcm-config" aria-label="Configuration Area">
             <div className="wdcm-config-title">Configuration Area</div>
-            <label
-              className="wdcm-config-item"
-              title="CAN 1 · 0xB4 EVC_BCMA_PR06_BO_40 · PowerMode · 每 40 ms 发送"
+            <div className="wdcm-config-grid">
+              <ConfigSelect
+                label="PowerMode"
+                title="CAN 1 · 0xB4 EVC_BCMA_PR06_BO_40 · PowerMode · 每 40 ms 发送"
+                options={POWER_MODE_OPTIONS}
+                value={powerMode}
+                onChange={setPowerMode}
+              />
+              <ConfigSelect
+                label="LimitedPowerMode"
+                title="CAN 1 · 0xB4 EVC_BCMA_PR06_BO_40 · LimitedPowerMode（0 False / 1 True）· 随 PowerMode 每 40 ms 发送"
+                options={LIMITED_POWER_MODE_OPTIONS}
+                value={limitedPowerMode}
+                onChange={setLimitedPowerMode}
+              />
+              <ConfigSelect
+                label="KeyScanImminent"
+                title="CAN 1 · 0x3FB Virtual_RFA_PR_GW_1 · KeyScanImminent · 每 1000 ms 发送"
+                options={KEY_SCAN_IMMINENT_OPTIONS}
+                value={keyScanImminent}
+                onChange={setKeyScanImminent}
+              />
+              <ConfigSelect
+                label="SOTAPrepRequest"
+                title="CAN 2 · 0x0A0 EVC_BCMA_PR1_SK_40ms（CAN FD 64 字节）· SOTAPrepRequest · 每 40 ms 发送"
+                options={SOTA_PREP_OPTIONS}
+                value={sotaPrepRequest}
+                onChange={setSotaPrepRequest}
+              />
+            </div>
+            <div
+              className="wdcm-config-group wdcm-pkcm-group"
+              title="PKCM 仿真总开关（默认 OFF）：OFF 时不发 0x121/0x70；ON 时 0x121 仅值变化时连发 3 帧，0x70 每 20 ms 发送"
             >
-              <span className="wdcm-config-label">PowerMode</span>
-              <select
-                className="wdcm-config-select"
-                value={String(powerMode)}
-                onChange={(e) => setPowerMode(Number(e.target.value))}
-              >
-                {POWER_MODE_OPTIONS.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.value} · {o.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label
-              className="wdcm-config-item"
-              title="CAN 1 · 0x3FB Virtual_RFA_PR_GW_1 · KeyScanImminent（0 No key scan, charging pads on / 1 Key scan imminent, turn off charging pads）· 每 1000 ms 发送"
-            >
-              <span className="wdcm-config-label">KeyScanImminent</span>
-              <select
-                className="wdcm-config-select"
-                value={String(keyScanImminent)}
-                onChange={(e) => setKeyScanImminent(Number(e.target.value))}
-              >
-                {KEY_SCAN_IMMINENT_OPTIONS.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.value} · {o.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label
-              className="wdcm-config-item"
-              title="CAN 2 · 0x0A0 EVC_BCMA_PR1_SK_40ms（CAN FD 64 字节）· SOTAPrepRequest（0 Not required / completed / 1 Request for SOTA install / 2 SOTA installation in progress / 3 SOTA installation in progress- HV system active）· 每 40 ms 发送"
-            >
-              <span className="wdcm-config-label">SOTAPrepRequest</span>
-              <select
-                className="wdcm-config-select"
-                value={String(sotaPrepRequest)}
-                onChange={(e) => setSotaPrepRequest(Number(e.target.value))}
-              >
-                {SOTA_PREP_OPTIONS.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.value} · {o.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+              <span>PKCM SIM · SHAKA</span>
+              <SlideSwitch
+                on={pkcmSimOn}
+                onChange={setPkcmSimOn}
+                title={
+                  pkcmSimOn
+                    ? 'ON: 发送 PKCM 仿真帧（0x121 OnChange / 0x70 20 ms）'
+                    : 'OFF: 不发送 0x121 / 0x70'
+                }
+              />
+            </div>
+            <div className="wdcm-config-grid">
+              <ConfigSelect
+                label="NFCPollingControl"
+                title="CAN 2 · 0x121 EVC_PKCM_SP1_SK · NFCPollingControl（默认 Polling LPCD；值变化时连发 3 帧并置 NFCPollingControl_UB）"
+                options={NFC_POLLING_OPTIONS}
+                value={nfcPollingControl}
+                onChange={setNfcPollingControl}
+              />
+              <ConfigSelect
+                label="NFCPollingTargeted"
+                title="CAN 2 · 0x121 EVC_PKCM_SP1_SK · NFCPollingControlTargeted（默认 Polling LPCD；值变化时连发 3 帧并置组有效位 NFCPollingTargetedGp_UB；UID 全 FF、UIDLength=0）"
+                options={NFC_POLLING_OPTIONS}
+                value={nfcPollingTargeted}
+                onChange={setNfcPollingTargeted}
+              />
+              <ConfigSelect
+                label="IntNFCTearDwnReset"
+                title="CAN 2 · 0x121 EVC_PKCM_SP1_SK · IntNFCTearDwnAndReset（仅选择 Teardown and reset 时置 1 + UB=1；空闲不发送）"
+                options={NFC_TEAR_DOWN_OPTIONS}
+                value={nfcTearDown}
+                onChange={setNfcTearDown}
+              />
+              <ConfigSelect
+                label="PaaKSystemStatus"
+                title="CAN 2 · 0x70 EVC_PKCM_PR1_SK_20ms · PaaKSystemStatus（PKCM SIM 开启后每 20 ms 发送；页面 PHONE AS KEY · Status 显示此值）"
+                options={PAAK_SYSTEM_STATUS_OPTIONS}
+                value={paakSystemStatus}
+                onChange={setPaakSystemStatus}
+              />
+            </div>
           </aside>
         </div>
         <div className="wdcm-head">

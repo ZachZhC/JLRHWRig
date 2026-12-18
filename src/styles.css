@@ -2330,7 +2330,8 @@ button {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 10px 14px;
+  /* 右侧 Configuration Area 变宽，内容整体左移让出空间 */
+  padding: 10px 382px 10px 14px;
 }
 
 .wdcm-head {
@@ -2351,9 +2352,9 @@ button {
 .wdcm-side {
   position: absolute;
   top: 10px;
-  right: 14px;
+  right: 12px;
   bottom: 10px;
-  width: 256px;
+  width: 356px;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -2377,33 +2378,68 @@ button {
   white-space: nowrap;
 }
 
-.wdcm-test-switch {
-  min-width: 44px;
-  padding: 3px 8px;
+/* 滑动开关：左 OFF / 右 ON；滑块滑到右侧变红表示开启 */
+.wdcm-slide-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: stretch;
+  width: 62px;
+  height: 20px;
+  padding: 0;
   border: 1px solid #24343f;
   border-radius: 6px;
   background: #0b141b;
-  color: #7e8fa0;
+  color: #617486;
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: 9px;
   font-weight: 800;
-  letter-spacing: 0.12em;
-  text-align: center;
+  letter-spacing: 0.06em;
   cursor: pointer;
-  transition: border-color 0.18s ease, background 0.18s ease, color 0.18s ease,
-    box-shadow 0.18s ease;
+  overflow: hidden;
+  transition: border-color 0.18s ease;
 }
 
-.wdcm-test-switch:hover {
+.wdcm-slide-switch:hover {
   border-color: #33505e;
-  color: #a7b8c6;
 }
 
-.wdcm-test-switch.is-on {
-  border-color: rgba(47, 213, 195, 0.6);
-  background: rgba(47, 213, 195, 0.1);
-  color: #b6f2e9;
-  box-shadow: 0 0 14px rgba(47, 213, 195, 0.22);
+.wdcm-slide-switch.is-on {
+  border-color: rgba(255, 77, 85, 0.72);
+}
+
+.wdcm-slide-knob {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  left: 1px;
+  width: calc(50% - 1px);
+  border-radius: 4px;
+  background: #2a3a46;
+  transition: left 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
+}
+
+.wdcm-slide-switch.is-on .wdcm-slide-knob {
+  left: 50%;
+  background: #ff4d55;
+  box-shadow: 0 0 10px rgba(255, 77, 85, 0.55);
+}
+
+.wdcm-slide-opt {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: color 0.18s ease;
+}
+
+.wdcm-slide-switch:not(.is-on) .wdcm-slide-off {
+  color: #d2dfe9;
+}
+
+.wdcm-slide-switch.is-on .wdcm-slide-on {
+  color: #fff;
 }
 
 .wdcm-config {
@@ -2411,45 +2447,72 @@ button {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
+  gap: 6px;
+  padding: 8px 10px;
   border: 1px solid rgba(47, 213, 195, 0.18);
   border-radius: 10px;
   background: rgba(8, 14, 20, 0.72);
+  overflow-y: auto;
+}
+
+.wdcm-config-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 8px;
+}
+
+.wdcm-config-group {
+  margin-top: 2px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  color: #6c8092;
+  font-size: 9px;
+  letter-spacing: 0.1em;
+}
+
+.wdcm-pkcm-group {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
 }
 
 .wdcm-config-title {
-  padding-bottom: 6px;
+  padding-bottom: 4px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.07);
   color: #93a9ba;
-  font-size: 11px;
-  letter-spacing: 0.12em;
+  font-size: 10px;
+  letter-spacing: 0.1em;
 }
 
 .wdcm-config-item {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
+  min-width: 0;
 }
 
 .wdcm-config-label {
   color: #6c8092;
-  font-size: 10.5px;
-  letter-spacing: 0.06em;
+  font-size: 9px;
+  letter-spacing: 0.03em;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .wdcm-config-select {
   width: 100%;
+  min-width: 0;
   box-sizing: border-box;
-  padding: 4px 6px;
+  padding: 3px 4px;
   border: 1px solid #24343f;
-  border-radius: 6px;
+  border-radius: 4px;
   background: #0b141b;
   color: #c6d5e2;
   font-family: var(--mono);
-  font-size: 11px;
-  letter-spacing: 0.02em;
+  font-size: 9px;
+  letter-spacing: 0;
   outline: none;
   cursor: pointer;
   transition: border-color 0.15s ease;

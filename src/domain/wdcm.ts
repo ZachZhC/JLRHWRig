@@ -14,11 +14,13 @@
  *
  * 页面顶部测试控制发送：
  *   TEST ON  → 两路 CAN 各每隔 500 ms 发 NM（0x59E，BO = GWM NM，SHAKA = BCMA NM）
- *   PowerMode → CAN 1 每隔 40 ms 发 0xB4 EVC_BCMA_PR06_BO_40（DBC 的 BO_ 180，PowerMode 值来自 VAL_ 枚举）
+ *   PowerMode / LimitedPowerMode → CAN 1 每隔 40 ms 发 0xB4 EVC_BCMA_PR06_BO_40（DBC 的 BO_ 180）
  *   KeyScanImminent → CAN 1 每隔 1000 ms 发 0x3FB Virtual_RFA_PR_GW_1（1 bit）
  *   SOTAPrepRequest → CAN 2 每隔 40 ms 发 0x0A0 EVC_BCMA_PR1_SK_40ms（CAN FD 64 字节，2 bit）
+ *   PKCM 仿真 → CAN 2 发 0x121 EVC_PKCM_SP1_SK（NFC 轮询控制，40 ms）与
+ *                0x70 EVC_PKCM_PR1_SK_20ms（PaaKSystemStatus，20 ms）
  */
-import { parseHexBytes, signalValue, type DbcDatabase } from './dbc';
+import { parseHexBytes, setSignalRaw, signalValue, type DbcDatabase } from './dbc';
 
 export const WDCM_BO_FRAME_ID = 0x1a4;
 export const WDCM_SP_FRAME_ID = 0x123;
@@ -239,6 +241,25 @@ function formatFrameBytes(bytes: Uint8Array): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0').toUpperCase()).join(' ');
 }
 
+/**
+ * 发送前把各信号对应的 `<Signal>_UB` 更新位（若同一报文里存在）置 1，
+ * 与信号值随动更新；当前 DBC 未定义对应 UB 时自动跳过。
+ */
+function applyUpdateBits(
+  db: DbcDatabase | null | undefined,
+  frameId: number,
+  bytes: Uint8Array,
+  signalNames: string[],
+): void {
+  if (!db) return;
+  const msg = db.byKey.get(`s:${frameId}`);
+  if (!msg) return;
+  for (const name of signalNames) {
+    const ub = msg.signals.find((s) => s.name === `${name}_UB`);
+    if (ub) setSignalRaw(ub, bytes, 1);
+  }
+}
+
 /** 两路 CAN 的唤醒 NM：CAN 1 = BO GWM NM，CAN 2 = SHAKA BCMA NM（均为 0x59E，DLC 8） */
 export const WDCM_NM_ID = '0x59E';
 /** AUTOSAR NM：CBV=0x10 active wakeup + source node id 0x01 */
@@ -262,14 +283,26 @@ export const POWER_MODE_OPTIONS: ReadonlyArray<{ value: number; label: string }>
   { value: 9, label: 'Crank_3' },
 ];
 
+/** VAL_ 180 LimitedPowerMode 枚举 */
+export const LIMITED_POWER_MODE_OPTIONS: ReadonlyArray<{ value: number; label: string }> = [
+  { value: 0, label: 'False' },
+  { value: 1, label: 'True' },
+];
+
 /**
  * 构造 0xB4 帧的 8 字节数据：PowerMode 占 byte2 的 bit4..0（Motorola 起始位 20、5 bit），
- * 其余位（含 LimitedPowerMode）填 0。
+ * LimitedPowerMode 占 byte4 的 bit2（Motorola 起始位 34、1 bit），其余位填 0。
  */
-export function encodeWdcmPowerModeFrame(value: number): string {
+export function encodeWdcmPowerModeFrame(
+  value: number,
+  limitedPowerMode = 0,
+  db?: DbcDatabase | null,
+): string {
   const raw = Number.isFinite(value) ? Math.max(0, Math.min(31, Math.trunc(value))) : 0;
   const bytes = new Uint8Array(8);
   bytes[2] = raw & 0x1f;
+  if (limitedPowerMode) bytes[4] |= 0x04;
+  applyUpdateBits(db, 0xb4, bytes, ['PowerMode', 'LimitedPowerMode']);
   return formatFrameBytes(bytes);
 }
 
@@ -284,9 +317,10 @@ export const KEY_SCAN_IMMINENT_OPTIONS: ReadonlyArray<{ value: number; label: st
 ];
 
 /** 构造 0x3FB 帧的 8 字节数据：KeyScanImminent 占 byte6 bit0，其余位填 0 */
-export function encodeKeyScanImminentFrame(value: number): string {
+export function encodeKeyScanImminentFrame(value: number, db?: DbcDatabase | null): string {
   const bytes = new Uint8Array(8);
   if (value & 1) bytes[6] = 0x01;
+  applyUpdateBits(db, 0x3fb, bytes, ['KeyScanImminent']);
   return formatFrameBytes(bytes);
 }
 
@@ -306,9 +340,96 @@ export const SOTA_PREP_OPTIONS: ReadonlyArray<{ value: number; label: string }> 
  * 构造 0x0A0 EVC_BCMA_PR1_SK_40ms 的 64 字节 CAN FD 数据：
  * SOTAPrepRequest 占 byte9 的 bit1..0（Motorola 起始位 73、2 bit），其余位（含 CarMode）填 0。
  */
-export function encodeSotaPrepFrame(value: number): string {
+export function encodeSotaPrepFrame(value: number, db?: DbcDatabase | null): string {
   const raw = Number.isFinite(value) ? Math.max(0, Math.min(3, Math.trunc(value))) : 0;
   const bytes = new Uint8Array(64);
   bytes[9] = raw & 0x03;
+  applyUpdateBits(db, 0x0a0, bytes, ['SOTAPrepRequest']);
+  return formatFrameBytes(bytes);
+}
+
+/* ===================== PKCM 仿真（SHAKA CAN FD 64 字节） ===================== */
+
+/** CAN 2 SHAKA：0x121 (289) EVC_PKCM_SP1_SK（PKCM 发出，WDCM 接收；OnChange 事件帧，非周期） */
+export const WDCM_PKCM_SP1_ID = '0x121';
+/** OnChange 帧：信号变化时连发 3 帧确认后停止 */
+export const WDCM_PKCM_SP1_BURST_COUNT = 3;
+export const WDCM_PKCM_SP1_BURST_INTERVAL_MS = 20;
+
+/** 0x121 各信号本帧是否更新；只有更新项对应的 UB 位才置 1 */
+export interface PkcmSp1UpdateFlags {
+  pollingControl?: boolean;
+  pollingTargeted?: boolean;
+  tearDown?: boolean;
+}
+
+/** VAL_ 289 NFCPollingControl / NFCPollingControlTargeted 枚举 */
+export const NFC_POLLING_OPTIONS: ReadonlyArray<{ value: number; label: string }> = [
+  { value: 0, label: 'Polling Off' },
+  { value: 1, label: 'Polling LPCD' },
+  { value: 2, label: 'Pairing Polling' },
+  { value: 3, label: 'Authorisation Polling' },
+  { value: 4, label: 'Transport Authorisation' },
+];
+
+/** VAL_ 289 IntNFCTearDwnAndReset 枚举 */
+export const NFC_TEAR_DOWN_OPTIONS: ReadonlyArray<{ value: number; label: string }> = [
+  { value: 0, label: 'Initialisation' },
+  { value: 1, label: 'Teardown and reset' },
+];
+
+/**
+ * 构造 0x121 EVC_PKCM_SP1_SK 的 64 字节 CAN FD 数据（按 wdcm2.dbc）：
+ *   UID bytes0..9 = FF、UIDLength byte10 = 0（不指定卡片）
+ *   NFCPollingControlTargeted 90|3 → byte11 bit2..0
+ *   NFCPollingControl 115|3 → byte14 bit3..1，NFCPollingControl_UB(116) byte14 bit4
+ *   NFCPollingTargetedGp_UB(127) → byte15 bit7（Targeted + UID + UIDLength 组有效位）
+ *   IntNFCTearDwnAndReset 206|1 → byte25 bit6，_UB(207) byte25 bit7
+ * 只有 flags 标记为更新的信号才置对应 UB 位，其余 UB 保持 0。
+ */
+export function encodePkcmSp1Frame(
+  pollingControl: number,
+  pollingTargeted: number,
+  tearDownAndReset: number,
+  flags: PkcmSp1UpdateFlags = {},
+): string {
+  const control = Number.isFinite(pollingControl) ? Math.max(0, Math.min(7, Math.trunc(pollingControl))) : 0;
+  const targeted = Number.isFinite(pollingTargeted)
+    ? Math.max(0, Math.min(7, Math.trunc(pollingTargeted)))
+    : 0;
+  const tearDown = tearDownAndReset ? 1 : 0;
+  const bytes = new Uint8Array(64);
+  bytes.fill(0xff, 0, 10);
+  bytes[11] = targeted & 0x07;
+  bytes[14] = ((control & 0x07) << 1) | (flags.pollingControl ? 0x10 : 0);
+  if (flags.pollingTargeted) bytes[15] |= 0x80;
+  bytes[25] = (tearDown ? 0x40 : 0x00) | (flags.tearDown ? 0x80 : 0);
+  return formatFrameBytes(bytes);
+}
+
+/** CAN 2 SHAKA：0x70 (112) EVC_PKCM_PR1_SK_20ms（PKCM 发出，20 ms 周期） */
+export const WDCM_PKCM_PR1_ID = '0x70';
+export const WDCM_PKCM_PR1_INTERVAL_MS = 20;
+
+/** VAL_ 112 PaaKSystemStatus 枚举 */
+export const PAAK_SYSTEM_STATUS_OPTIONS: ReadonlyArray<{ value: number; label: string }> = [
+  { value: 0, label: 'Unknown' },
+  { value: 1, label: 'Unpaired' },
+  { value: 2, label: 'Pairing' },
+  { value: 3, label: 'Paired' },
+  { value: 4, label: 'Standby' },
+  { value: 5, label: 'Blocked' },
+  { value: 6, label: 'Secure' },
+];
+
+/**
+ * 构造 0x70 EVC_PKCM_PR1_SK_20ms 的 64 字节 CAN FD 数据：
+ *   PaaKSystemStatus 54|3 → byte6 bit6..4；CCCVehicleIdentifier（Intel 56|64）填 0。
+ */
+export function encodePkcmPr1Frame(paakStatus: number, db?: DbcDatabase | null): string {
+  const status = Number.isFinite(paakStatus) ? Math.max(0, Math.min(7, Math.trunc(paakStatus))) : 0;
+  const bytes = new Uint8Array(64);
+  bytes[6] = (status & 0x07) << 4;
+  applyUpdateBits(db, 0x70, bytes, ['PaaKSystemStatus', 'CCCVehicleIdentifier']);
   return formatFrameBytes(bytes);
 }

@@ -100,6 +100,33 @@ export function signalValue(msg: DbcMessage, bytes: Uint8Array, name: string): n
   return decodeSignal(sig, bytes);
 }
 
+/** 按 DBC 的 Intel/Motorola 位序把 raw 值写入信号位（不换算 factor/offset） */
+export function setSignalRaw(sig: DbcSignal, bytes: Uint8Array, raw: number): void {
+  if (sig.length <= 0 || sig.length > 52) return;
+  const value = Math.trunc(raw);
+  if (sig.order === 'intel') {
+    for (let i = 0; i < sig.length; i += 1) {
+      const bit = sig.start + i;
+      const byte = bit >> 3;
+      if (byte >= bytes.length) return;
+      const mask = 1 << (bit & 7);
+      if ((value >> i) & 1) bytes[byte] |= mask;
+      else bytes[byte] &= ~mask & 0xff;
+    }
+    return;
+  }
+  // Motorola：起始位是信号 MSB，按位从 LSB 往 MSB 写
+  let bit = sig.start;
+  for (let i = sig.length - 1; i >= 0; i -= 1) {
+    const byte = bit >> 3;
+    if (byte >= bytes.length) return;
+    const mask = 1 << (bit & 7);
+    if ((value >> i) & 1) bytes[byte] |= mask;
+    else bytes[byte] &= ~mask & 0xff;
+    bit = (bit & 7) === 0 ? bit + 15 : bit - 1;
+  }
+}
+
 const RE_BO = /^BO_\s+(\d+)\s+([A-Za-z0-9_]+)\s*:\s*(\d+)\s+(\S+)/;
 const RE_SG =
   /^SG_\s+([A-Za-z0-9_]+)\s*(?:(M|m\d+)\s*)?:\s*(\d+)\|(\d+)@([01])([+-])\s*\(\s*([^,]+?)\s*,\s*([^)]+?)\s*\)\s*\[\s*([^|]*?)\s*\|\s*([^\]]*?)\s*\]\s*"([^"]*)"/;
