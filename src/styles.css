@@ -2347,17 +2347,23 @@ button {
   color: #6c8092;
 }
 
-/* 舞台右上角测试控制：TEST 开关（ON 发 NM）+ PowerMode 选择（发 0x180） */
-.wdcm-ctrl {
+/* 舞台右侧：TEST 开关（ON 发 NM）+ Configuration Area（真实信号配置） */
+.wdcm-side {
   position: absolute;
   top: 10px;
   right: 14px;
+  bottom: 10px;
+  width: 256px;
   display: flex;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  gap: 6px;
   font-family: var(--mono);
   font-size: 11px;
   letter-spacing: 0.04em;
+}
+
+.wdcm-test-field {
+  align-self: flex-end;
 }
 
 .wdcm-ctrl-field {
@@ -2400,8 +2406,43 @@ button {
   box-shadow: 0 0 14px rgba(47, 213, 195, 0.22);
 }
 
-.wdcm-pw-select {
-  padding: 3px 4px;
+.wdcm-config {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid rgba(47, 213, 195, 0.18);
+  border-radius: 10px;
+  background: rgba(8, 14, 20, 0.72);
+}
+
+.wdcm-config-title {
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  color: #93a9ba;
+  font-size: 11px;
+  letter-spacing: 0.12em;
+}
+
+.wdcm-config-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wdcm-config-label {
+  color: #6c8092;
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+.wdcm-config-select {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 4px 6px;
   border: 1px solid #24343f;
   border-radius: 6px;
   background: #0b141b;
@@ -2414,8 +2455,8 @@ button {
   transition: border-color 0.15s ease;
 }
 
-.wdcm-pw-select:hover,
-.wdcm-pw-select:focus {
+.wdcm-config-select:hover,
+.wdcm-config-select:focus {
   border-color: var(--accent);
 }
 

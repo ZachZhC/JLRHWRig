@@ -1,12 +1,22 @@
 # AGENTS.md — JLR 硬件测试台架 HMI 开发说明
 
 > 本文件是**写给接手的 AI / 开发者**的交接文档。请先完整读一遍再动代码。
-> 最后更新：2026-12-18（**WDCM 顶部测试控制：TEST 开关 + PowerMode 选择**：舞台右上角新增
+> 最后更新：2026-12-18（**WDCM 右侧 Configuration Area：PowerMode / KeyScanImminent / SOTAPrepRequest**：
+> 舞台右侧原控制区改为带标题的 `Configuration Area` 面板，`TEST` 开关保留在面板上方；
+> 面板内 3 个下拉选择网络信号值并周期发送：
+> `PowerMode` → CAN 1 每 40 ms 发 `0xB4 EVC_BCMA_PR06_BO_40`（改值重发）；
+> `KeyScanImminent` → CAN 1 每 1000 ms 发 `0x3FB Virtual_RFA_PR_GW_1`（byte6 bit0，0/1）；
+> `SOTAPrepRequest` → CAN 2 每 40 ms 发 `0x0A0 EVC_BCMA_PR1_SK_40ms`（CAN FD 64 字节，byte9 bit1..0，0/1/2/3）；
+> **修正上一版 PowerMode 帧 ID 错误**：DBC `BO_` 是十进制，`BO_ 180` = `0xB4`（之前误写 `0x180`）；
+> 真机实测 CAN 1 TX `0x0B4`（IgnitionOn_2 → `00 00 06 00 00 00 00 00`）/ `0x3FB`、RX `0x1A4`，
+> CAN 2 TX `0x0A0` 64 字节（byte9=01）与 `0x59E`；截图确认面板无溢出/重叠）
+>
+> 2026-12-18（**WDCM 顶部测试控制：TEST 开关 + PowerMode 选择**：舞台右上角新增
 > `TEST` ON/OFF 按钮（ON 时对两路已连接的 CAN 每 500 ms 发 NM `0x59E` `10 01 00 00 00 00 00 00`，
 > CAN 1 = BO GWM NM，CAN 2 = SHAKA BCMA NM）与 `PowerMode` 下拉（按 `VAL_ 180 PowerMode` 选值，
-> CAN 1 每 40 ms 发 `0x180 EVC_BCMA_PR06_BO_40`，如 IgnitionOn_2 → `00 00 06 00 00 00 00 00`）；
+> CAN 1 每 40 ms 发 `0xB4 EVC_BCMA_PR06_BO_40`，如 IgnitionOn_2 → `00 00 06 00 00 00 00 00`）；
 > `canLink.ts` 抽出 `postCanFrame`，WDCM 发送用顺序 `setTimeout` 避免请求堆叠；
-> 真机实测 TEST ON 后 CAN 1 收到 `0x1A4`、Trace 显示 TX `0x59E` / `0x180`，CAN 2 TX `0x59E` 但台架仍无 RX）
+> 真机实测 TEST ON 后 CAN 1 收到 `0x1A4`、Trace 显示 TX `0x59E` / `0xB4`，CAN 2 TX `0x59E` 但台架仍无 RX）
 >
 > 2026-12-18（**WDCM 状态显示接真实 CAN 信号解码**：放入用户提供的两份 DBC ——
 > `public/dbc/wdcm.dbc`（BO / Classic CAN 500K）与 `public/dbc/wdcm2.dbc`（SHAKA / CAN FD 500K/2M）；
@@ -770,14 +780,26 @@ USB 输出口：下方中间 3 个 + 右下 1 个，共 4 个，**不可单独�
   - `IntContlessDevDetails` → Phone As Key · Handshake（No Device / Connected / Resetting）
   - `NFCPollingControlAck` → Phone As Key · NFC Poll（Polling Off / Polling LPCD / Pairing / Authorisation / Transport Auth）
   - 台架现状：CH2 打开后暂未收到任何帧（台架无 PKCM，SHAKA 唤醒条件未满足），三行保持 `—`
-- **舞台右上角测试控制**（`.wdcm-ctrl`，绝对定位在 `.wdcm-stage` 右上角，与居中标题行不重叠）：
-  - `TEST` ON/OFF：ON 时对已连接的两路 CAN 各每 500 ms 发 NM `0x59E`（`10 01 00 00 00 00 00 00`，
+- **舞台右侧控制区**（`.wdcm-side`，绝对定位在 `.wdcm-stage` 右侧，与居中标题/实物图不重叠）：
+  - 上方 `TEST` ON/OFF：ON 时对已连接的两路 CAN 各每 500 ms 发 NM `0x59E`（`10 01 00 00 00 00 00 00`，
     CAN 1 = BO GWM NM，CAN 2 = SHAKA BCMA NM）；某路未连接则该路不发，连接后自动开始
-  - `PowerMode` 下拉：选项来自 `VAL_ 180 PowerMode`（KeyOut / KeyRecentlyOut / KeyApproved_0 /
-    PostAccessory_0 / Accessory_1 / PostIgnition_1 / IgnitionOn_2 / Running_2 / Crank_3），默认 `KeyOut`；
-    CAN 1 连接期间按 40 ms 周期发 `0x180 EVC_BCMA_PR06_BO_40`（PowerMode = Motorola 20|5，占 byte2 低 5 位，
-    如 IgnitionOn_2 发 `00 00 06 00 00 00 00 00`；编码与选项在 `domain/wdcm.ts` 的 `encodeWdcmPowerModeFrame` / `POWER_MODE_OPTIONS`）
-  - 发送走 `canLink.ts` 的 `postCanFrame`（单次失败静默），顺序 `setTimeout` 保证上一拍完成再排下一拍
+  - 下方 `Configuration Area` 面板（`.wdcm-config`，标题 + 3 个 `.wdcm-config-select` 下拉，选值即改周期帧内容）：
+    - `PowerMode`：选项来自 `VAL_ 180 PowerMode`（KeyOut / KeyRecentlyOut / KeyApproved_0 /
+      PostAccessory_0 / Accessory_1 / PostIgnition_1 / IgnitionOn_2 / Running_2 / Crank_3），默认 `KeyOut`；
+      CAN 1 连接期间按 40 ms 周期发 `0xB4 EVC_BCMA_PR06_BO_40`（**DBC `BO_ 180` 是十进制 = `0xB4`**，
+      PowerMode = Motorola 20|5，占 byte2 低 5 位，如 IgnitionOn_2 发 `00 00 06 00 00 00 00 00`；
+      `encodeWdcmPowerModeFrame` / `POWER_MODE_OPTIONS`，常量 `WDCM_POWER_MODE_ID = '0xB4'`）
+    - `KeyScanImminent`：选项来自 `VAL_ 1019`（0 No key scan, charging pads on / 1 Key scan imminent, turn off charging pads），
+      默认 0；CAN 1 连接期间按 1000 ms 周期发 `0x3FB Virtual_RFA_PR_GW_1`（`BO_ 1019` 十进制 = `0x3FB`，
+      Motorola 48|1 → byte6 bit0，1 发 `00 00 00 00 00 00 01 00`；`encodeKeyScanImminentFrame` / `KEY_SCAN_IMMINENT_OPTIONS`）
+    - `SOTAPrepRequest`：选项来自 `VAL_ 160`（0 Not required / completed / 1 Request for SOTA install /
+      2 SOTA installation in progress / 3 SOTA installation in progress- HV system active），默认 0；
+      CAN 2 连接期间按 40 ms 周期发 `0x0A0 EVC_BCMA_PR1_SK_40ms`（`BO_ 160` 十进制 = `0x0A0`，CAN FD **64 字节**，
+      Motorola 73|2 → byte9 bit1..0，其余字节填 0；`encodeSotaPrepFrame` / `SOTA_PREP_OPTIONS`）
+  - 发送走 `canLink.ts` 的 `postCanFrame`（单次失败静默），顺序 `setTimeout` 保证上一拍完成再排下一拍；
+    三个信号均为连接即开始发送、断开自动停止，改下拉值会立即用新值重排周期帧
+  - 真机实测（2026-12-18）：CAN 1 Trace 有 TX `0x0B4`（`00 00 06 00 00 00 00 00`）、TX `0x3FB`、TX `0x59E` 与 RX `0x1A4`；
+    CAN 2 Trace 有 TX `0x0A0`（DLC 64 字节、byte9=01）与 TX `0x59E`，仍无 RX
 - 页面上已**没有**手动模拟控件：顶部两个 NFC/FOD 状态由 `<button>` 改为只读 `<div>`，
   原 `25W / 15W / 5W / OFF` 档位与 `PENDING / SUCCEEDED / FAILED` 循环点击已删除。
 - **NFC 动画**：由 NFC Detect 为 true 驱动，卡片落到线圈圆盘中央并保持，配循环扩散涟漪 + 青色底光呼吸。
@@ -918,7 +940,8 @@ USB 输出口：下方中间 3 个 + 右下 1 个，共 4 个，**不可单独�
 - [ ] **SWS 点亮（Stage 2）**：待 DBC 到位后用同样方式解码驱动热区/面板；
       并补 SWM/WDCM 超时全灭（目前断开时由页面直接显示 `—`，未做帧超时保持逻辑）
 - [ ] WDCM 后续：CAN 2 / SHAKA 台架收帧（`0x123` / `0x70`）尚未打通（页面 TEST ON 已能发 NM `0x59E`，
-      但 CH2 仍无 RX）；PowerMode 目前只做 CAN 1 0x180 下发，充电功率档位下发、NFC/FOD 真实触发条件仍需实车/台架验证
+      但 CH2 仍无 RX）；Configuration Area 已支持 PowerMode（CAN 1 `0xB4`）、KeyScanImminent（CAN 1 `0x3FB`）、
+      SOTAPrepRequest（CAN 2 `0x0A0`）下发，充电功率档位下发、NFC/FOD 真实触发条件仍需实车/台架验证
 - [ ] **WCCM-BT 页真机联调**：模拟已全删，页面动作全部走 `serialLink`，但只在假串口上验过状态机。
       真机要逐条确认：扫描 `0x0011`/取消 `0x0013`、配对 `0x0021`、连接 `0x0031`、
       断开 `0x0033`、挂载 `0x0041`、音量/静音 `0x2021`（蓝牙使能 `0x2001`、ANC `0x2031`、Limiter `0x2041`

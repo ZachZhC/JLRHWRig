@@ -14,7 +14,9 @@
  *
  * 页面顶部测试控制发送：
  *   TEST ON  → 两路 CAN 各每隔 500 ms 发 NM（0x59E，BO = GWM NM，SHAKA = BCMA NM）
- *   PowerMode → CAN 1 每隔 40 ms 发 0x180 EVC_BCMA_PR06_BO_40（PowerMode 值来自 VAL_ 枚举）
+ *   PowerMode → CAN 1 每隔 40 ms 发 0xB4 EVC_BCMA_PR06_BO_40（DBC 的 BO_ 180，PowerMode 值来自 VAL_ 枚举）
+ *   KeyScanImminent → CAN 1 每隔 1000 ms 发 0x3FB Virtual_RFA_PR_GW_1（1 bit）
+ *   SOTAPrepRequest → CAN 2 每隔 40 ms 发 0x0A0 EVC_BCMA_PR1_SK_40ms（CAN FD 64 字节，2 bit）
  */
 import { parseHexBytes, signalValue, type DbcDatabase } from './dbc';
 
@@ -231,7 +233,11 @@ export function decodeWdcmShakaFrame(
   return sameShaka(prev, next) ? prev : next;
 }
 
-/* ===================== 测试控制：NM / PowerMode 发送 ===================== */
+/* ===================== 测试控制：NM / 网络信号发送 ===================== */
+
+function formatFrameBytes(bytes: Uint8Array): string {
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0').toUpperCase()).join(' ');
+}
 
 /** 两路 CAN 的唤醒 NM：CAN 1 = BO GWM NM，CAN 2 = SHAKA BCMA NM（均为 0x59E，DLC 8） */
 export const WDCM_NM_ID = '0x59E';
@@ -239,8 +245,8 @@ export const WDCM_NM_ID = '0x59E';
 export const WDCM_NM_DATA = '10 01 00 00 00 00 00 00';
 export const WDCM_NM_INTERVAL_MS = 500;
 
-/** CAN 1 BO：0x180 EVC_BCMA_PR06_BO_40（40 ms），PowerMode 为 Motorola 20|5 */
-export const WDCM_POWER_MODE_ID = '0x180';
+/** CAN 1 BO：0xB4 EVC_BCMA_PR06_BO_40（DBC 的 BO_ 180 为十进制，40 ms），PowerMode 为 Motorola 20|5 */
+export const WDCM_POWER_MODE_ID = '0xB4';
 export const WDCM_POWER_MODE_INTERVAL_MS = 40;
 
 /** VAL_ 180 PowerMode 枚举（与 public/dbc/wdcm.dbc 的 VAL_ 一致） */
@@ -257,12 +263,52 @@ export const POWER_MODE_OPTIONS: ReadonlyArray<{ value: number; label: string }>
 ];
 
 /**
- * 构造 0x180 帧的 8 字节数据：PowerMode 占 byte2 的 bit4..0（Motorola 起始位 20、5 bit），
+ * 构造 0xB4 帧的 8 字节数据：PowerMode 占 byte2 的 bit4..0（Motorola 起始位 20、5 bit），
  * 其余位（含 LimitedPowerMode）填 0。
  */
 export function encodeWdcmPowerModeFrame(value: number): string {
   const raw = Number.isFinite(value) ? Math.max(0, Math.min(31, Math.trunc(value))) : 0;
   const bytes = new Uint8Array(8);
   bytes[2] = raw & 0x1f;
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0').toUpperCase()).join(' ');
+  return formatFrameBytes(bytes);
+}
+
+/** CAN 1 BO：0x3FB (1019) Virtual_RFA_PR_GW_1（1000 ms），KeyScanImminent 为 Motorola 48|1（byte6 bit0） */
+export const WDCM_KEY_SCAN_ID = '0x3FB';
+export const WDCM_KEY_SCAN_INTERVAL_MS = 1000;
+
+/** VAL_ 1019 KeyScanImminent 枚举 */
+export const KEY_SCAN_IMMINENT_OPTIONS: ReadonlyArray<{ value: number; label: string }> = [
+  { value: 0, label: 'No key scan (pads on)' },
+  { value: 1, label: 'Key scan imminent' },
+];
+
+/** 构造 0x3FB 帧的 8 字节数据：KeyScanImminent 占 byte6 bit0，其余位填 0 */
+export function encodeKeyScanImminentFrame(value: number): string {
+  const bytes = new Uint8Array(8);
+  if (value & 1) bytes[6] = 0x01;
+  return formatFrameBytes(bytes);
+}
+
+/** CAN 2 SHAKA：0x0A0 (160) EVC_BCMA_PR1_SK_40ms（CAN FD 64 字节，40 ms），SOTAPrepRequest 为 Motorola 73|2 */
+export const WDCM_SOTA_PREP_ID = '0x0A0';
+export const WDCM_SOTA_PREP_INTERVAL_MS = 40;
+
+/** VAL_ 160 SOTAPrepRequest 枚举 */
+export const SOTA_PREP_OPTIONS: ReadonlyArray<{ value: number; label: string }> = [
+  { value: 0, label: 'Not required / completed' },
+  { value: 1, label: 'Request for SOTA install' },
+  { value: 2, label: 'SOTA in progress' },
+  { value: 3, label: 'SOTA in progress (HV)' },
+];
+
+/**
+ * 构造 0x0A0 EVC_BCMA_PR1_SK_40ms 的 64 字节 CAN FD 数据：
+ * SOTAPrepRequest 占 byte9 的 bit1..0（Motorola 起始位 73、2 bit），其余位（含 CarMode）填 0。
+ */
+export function encodeSotaPrepFrame(value: number): string {
+  const raw = Number.isFinite(value) ? Math.max(0, Math.min(3, Math.trunc(value))) : 0;
+  const bytes = new Uint8Array(64);
+  bytes[9] = raw & 0x03;
+  return formatFrameBytes(bytes);
 }

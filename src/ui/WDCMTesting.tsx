@@ -15,9 +15,12 @@
  * 页面底部有两路独立的 CAN 链路 / Trace（wdcm = CAN 1，wdcm2 = CAN 2），
  * 可在顶栏 Config 分别选 XL2 通道，支持同时连接。
  *
- * 舞台右上角测试控制：
+ * 舞台右侧测试控制：
  *   TEST（ON/OFF）：ON 时在两路已连接的 CAN 上每 500 ms 发 NM（0x59E）
- *   PowerMode：按 VAL_ 180 PowerMode 选值，CAN 1 每 40 ms 发 0x180 EVC_BCMA_PR06_BO_40
+ *   Configuration Area：
+ *     PowerMode → 按 VAL_ 180 选值，CAN 1 每 40 ms 发 0xB4 EVC_BCMA_PR06_BO_40
+ *     KeyScanImminent → 按 VAL_ 1019 选值，CAN 1 每 1000 ms 发 0x3FB Virtual_RFA_PR_GW_1
+ *     SOTAPrepRequest → 按 VAL_ 160 选值，CAN 2 每 40 ms 发 0x0A0 EVC_BCMA_PR1_SK_40ms（CAN FD 64 字节）
  */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import wdcmImg from '../assets/wdcm.png';
@@ -28,17 +31,25 @@ import {
   EMPTY_WDCM_BO,
   EMPTY_WDCM_SHAKA,
   EMPTY_WDCM_SNAPSHOT,
+  KEY_SCAN_IMMINENT_OPTIONS,
   POWER_MODE_OPTIONS,
+  SOTA_PREP_OPTIONS,
   WDCM_BO_FRAME_ID,
+  WDCM_KEY_SCAN_ID,
+  WDCM_KEY_SCAN_INTERVAL_MS,
   WDCM_NM_DATA,
   WDCM_NM_ID,
   WDCM_NM_INTERVAL_MS,
   WDCM_PAK_FRAME_ID,
   WDCM_POWER_MODE_ID,
   WDCM_POWER_MODE_INTERVAL_MS,
+  WDCM_SOTA_PREP_ID,
+  WDCM_SOTA_PREP_INTERVAL_MS,
   WDCM_SP_FRAME_ID,
   decodeWdcmBoFrame,
   decodeWdcmShakaFrame,
+  encodeKeyScanImminentFrame,
+  encodeSotaPrepFrame,
   encodeWdcmPowerModeFrame,
   type WdcmAnalogSensing,
   type WdcmChargeLevel,
@@ -184,6 +195,8 @@ export function WDCMTesting() {
   const rafRef = useRef<number | null>(null);
   const [testOn, setTestOn] = useState(false);
   const [powerMode, setPowerMode] = useState(POWER_MODE_OPTIONS[0].value);
+  const [keyScanImminent, setKeyScanImminent] = useState(KEY_SCAN_IMMINENT_OPTIONS[0].value);
+  const [sotaPrepRequest, setSotaPrepRequest] = useState(SOTA_PREP_OPTIONS[0].value);
 
   const scheduleRender = useCallback(() => {
     if (rafRef.current !== null) return;
@@ -290,7 +303,7 @@ export function WDCMTesting() {
     return () => stops.forEach((stop) => stop());
   }, [testOn, boStatus, shakaStatus]);
 
-  // PowerMode：CAN 1 连接期间按 40 ms 周期发 0x180 EVC_BCMA_PR06_BO_40
+  // PowerMode：CAN 1 连接期间按 40 ms 周期发 0xB4 EVC_BCMA_PR06_BO_40
   useEffect(() => {
     if (boStatus !== 'open') return;
     const target = boLink.getSnapshot().target;
@@ -302,6 +315,32 @@ export function WDCMTesting() {
       WDCM_POWER_MODE_INTERVAL_MS,
     );
   }, [boStatus, powerMode]);
+
+  // KeyScanImminent：CAN 1 连接期间按 1000 ms 周期发 0x3FB Virtual_RFA_PR_GW_1
+  useEffect(() => {
+    if (boStatus !== 'open') return;
+    const target = boLink.getSnapshot().target;
+    if (!target) return;
+    return startPeriodicTx(
+      target,
+      WDCM_KEY_SCAN_ID,
+      encodeKeyScanImminentFrame(keyScanImminent),
+      WDCM_KEY_SCAN_INTERVAL_MS,
+    );
+  }, [boStatus, keyScanImminent]);
+
+  // SOTAPrepRequest：CAN 2 连接期间按 40 ms 周期发 0x0A0 EVC_BCMA_PR1_SK_40ms（CAN FD 64 字节）
+  useEffect(() => {
+    if (shakaStatus !== 'open') return;
+    const target = shakaLink.getSnapshot().target;
+    if (!target) return;
+    return startPeriodicTx(
+      target,
+      WDCM_SOTA_PREP_ID,
+      encodeSotaPrepFrame(sotaPrepRequest),
+      WDCM_SOTA_PREP_INTERVAL_MS,
+    );
+  }, [shakaStatus, sotaPrepRequest]);
 
   const bo = boStatus === 'open' ? snap.bo : EMPTY_WDCM_BO;
   const shaka = shakaStatus === 'open' ? snap.shaka : EMPTY_WDCM_SHAKA;
@@ -319,9 +358,9 @@ export function WDCMTesting() {
     <div className="swm-page">
       {/* ===== 上半：实物图片舞台 ===== */}
       <section className="swm-stage wdcm-stage" aria-label="WDCM wireless charging module view">
-        {/* 右上角测试控制：TEST 开关发 NM，PowerMode 选值发 0x180 */}
-        <div className="wdcm-ctrl">
-          <div className="wdcm-ctrl-field">
+        {/* 右侧：TEST 开关 + Configuration Area（PowerMode / KeyScanImminent / SOTAPrepRequest） */}
+        <div className="wdcm-side">
+          <div className="wdcm-ctrl-field wdcm-test-field">
             <span className="wdcm-ctrl-label">TEST</span>
             <button
               type="button"
@@ -333,21 +372,60 @@ export function WDCMTesting() {
               {testOn ? 'ON' : 'OFF'}
             </button>
           </div>
-          <div className="wdcm-ctrl-field" title="CAN 1 · 0x180 EVC_BCMA_PR06_BO_40 · PowerMode">
-            <span className="wdcm-ctrl-label">PowerMode</span>
-            <select
-              className="wdcm-pw-select"
-              value={String(powerMode)}
-              onChange={(e) => setPowerMode(Number(e.target.value))}
-              aria-label="PowerMode"
+          <aside className="wdcm-config" aria-label="Configuration Area">
+            <div className="wdcm-config-title">Configuration Area</div>
+            <label
+              className="wdcm-config-item"
+              title="CAN 1 · 0xB4 EVC_BCMA_PR06_BO_40 · PowerMode · 每 40 ms 发送"
             >
-              {POWER_MODE_OPTIONS.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </div>
+              <span className="wdcm-config-label">PowerMode</span>
+              <select
+                className="wdcm-config-select"
+                value={String(powerMode)}
+                onChange={(e) => setPowerMode(Number(e.target.value))}
+              >
+                {POWER_MODE_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.value} · {o.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label
+              className="wdcm-config-item"
+              title="CAN 1 · 0x3FB Virtual_RFA_PR_GW_1 · KeyScanImminent（0 No key scan, charging pads on / 1 Key scan imminent, turn off charging pads）· 每 1000 ms 发送"
+            >
+              <span className="wdcm-config-label">KeyScanImminent</span>
+              <select
+                className="wdcm-config-select"
+                value={String(keyScanImminent)}
+                onChange={(e) => setKeyScanImminent(Number(e.target.value))}
+              >
+                {KEY_SCAN_IMMINENT_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.value} · {o.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label
+              className="wdcm-config-item"
+              title="CAN 2 · 0x0A0 EVC_BCMA_PR1_SK_40ms（CAN FD 64 字节）· SOTAPrepRequest（0 Not required / completed / 1 Request for SOTA install / 2 SOTA installation in progress / 3 SOTA installation in progress- HV system active）· 每 40 ms 发送"
+            >
+              <span className="wdcm-config-label">SOTAPrepRequest</span>
+              <select
+                className="wdcm-config-select"
+                value={String(sotaPrepRequest)}
+                onChange={(e) => setSotaPrepRequest(Number(e.target.value))}
+              >
+                {SOTA_PREP_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.value} · {o.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </aside>
         </div>
         <div className="wdcm-head">
           <span className="wdcm-module-name">WDCM - Wireless Charging Module</span>
