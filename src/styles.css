@@ -3544,6 +3544,46 @@ button {
   white-space: nowrap;
 }
 
+/* WDCM 两路 CAN 合并成一个框：左侧共用页面名，右侧上下两行分别选通道 */
+.cfg-row.is-group {
+  grid-template-columns: 130px minmax(0, 1fr);
+  align-items: stretch;
+  padding: 8px 10px;
+}
+
+.cfg-group-id {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 5px;
+}
+
+.cfg-group-id .cfg-bus {
+  padding: 2px 6px;
+}
+
+.cfg-group-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cfg-line {
+  display: grid;
+  grid-template-columns: 62px 178px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+
+.cfg-line-label {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.05em;
+  color: #8ea6b8;
+  white-space: nowrap;
+}
+
 .cfg-bus {
   font-family: var(--mono);
   font-size: 9px;

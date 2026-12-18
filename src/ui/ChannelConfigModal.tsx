@@ -54,6 +54,35 @@ export function ChannelConfigModal({ onClose }: ChannelConfigModalProps) {
     }
   };
 
+  const singleTargets = XL2_TARGETS.filter((t) => t.key !== 'wdcm' && t.key !== 'wdcm2');
+  const wdcmTargets = XL2_TARGETS.filter((t) => t.key === 'wdcm' || t.key === 'wdcm2');
+
+  const renderTargetControls = (target: (typeof XL2_TARGETS)[number]) => (
+    <>
+      <select
+        className="cfg-select"
+        value={String(draft[target.key])}
+        onChange={(e) =>
+          setDraft((prev) => ({ ...prev, [target.key]: Number(e.target.value) }))
+        }
+        aria-label={`${target.label} XL2 channel`}
+      >
+        {XL2_CHANNELS.map((ch) => (
+          <option
+            key={ch.port}
+            value={String(ch.port)}
+            disabled={ch.bus !== target.bus}
+          >
+            Channel {ch.number} · {ch.busLabel}
+          </option>
+        ))}
+      </select>
+      <span className="cfg-target" title={selectorOf(target.key)}>
+        {selectorOf(target.key)}
+      </span>
+    </>
+  );
+
   return (
     <div
       className="cfg-overlay"
@@ -93,35 +122,33 @@ export function ChannelConfigModal({ onClose }: ChannelConfigModalProps) {
         </div>
 
         <div className="cfg-rows">
-          {XL2_TARGETS.map((target) => (
+          {singleTargets.map((target) => (
             <div className="cfg-row" key={target.key}>
               <span className="cfg-page">{target.label}</span>
               <span className={`cfg-bus is-${target.bus}`}>
                 {target.bus === 'can' ? 'CAN FD' : 'LIN'}
               </span>
-              <select
-                className="cfg-select"
-                value={String(draft[target.key])}
-                onChange={(e) =>
-                  setDraft((prev) => ({ ...prev, [target.key]: Number(e.target.value) }))
-                }
-                aria-label={`${target.label} XL2 channel`}
-              >
-                {XL2_CHANNELS.map((ch) => (
-                  <option
-                    key={ch.port}
-                    value={String(ch.port)}
-                    disabled={ch.bus !== target.bus}
-                  >
-                    Channel {ch.number} · {ch.busLabel}
-                  </option>
-                ))}
-              </select>
-              <span className="cfg-target" title={selectorOf(target.key)}>
-                {selectorOf(target.key)}
-              </span>
+              {renderTargetControls(target)}
             </div>
           ))}
+
+          {/* WDCM 需要两路 CAN：左侧共用页面名，右侧分两行选通道，视觉上是一个整体 */}
+          <div className="cfg-row is-group">
+            <div className="cfg-group-id">
+              <span className="cfg-page">WDCM Testing</span>
+              <span className="cfg-bus is-can">CAN FD ×2</span>
+            </div>
+            <div className="cfg-group-lines">
+              {wdcmTargets.map((target) => (
+                <div className="cfg-line" key={target.key}>
+                  <span className="cfg-line-label">
+                    {target.key === 'wdcm' ? 'CAN 1' : 'CAN 2'}
+                  </span>
+                  {renderTargetControls(target)}
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
 
         <div className="cfg-note">

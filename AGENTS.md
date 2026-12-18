@@ -2,7 +2,8 @@
 
 > 本文件是**写给接手的 AI / 开发者**的交接文档。请先完整读一遍再动代码。
 > 最后更新：2026-12-18（**WDCM 支持同时接入两路 CAN**：`channelConfig.ts` 新增 `wdcm2` 目标，
-> Config 弹窗拆成 `WDCM Testing · CAN 1` / `CAN 2` 两行（默认 CH1+CH2，可分别改 CH1/CH2）；
+> Config 弹窗把 WDCM 合并成一个框（左侧共用 `WDCM Testing` + `CAN FD ×2`，右侧分 `CAN 1` / `CAN 2` 两行，
+> 默认 CH1+CH2，可分别改通道）；
 > `canLink.ts` 增加独立的 `wdcm2` store，`dbcStore.ts` / `CanTrace` 支持第二个 DBC（`wdcm2`、
 > `hmi.dbc.v1.wdcm2`、默认 `public/dbc/wdcm2.dbc`）；WDCM 页底部并排两个 `CanTrace`，
 > 两路可同时 Connect / Disconnect、各自 Import DBC，页面其余 NFC/FOD/档位仍为前端模拟）
@@ -458,7 +459,8 @@ class BenchStore {
 - 页面与总线映射在 `domain/channelConfig.ts` 的 `XL2_TARGETS`：Windows / CWCM = LIN，
   SWM / SWS / WDCM / WDCM CAN 2 = CAN；`XL2_CHANNELS` 固定 CH1/CH2 = CAN FD（端口 0/1）、CH3/CH4 = LIN（端口 2/3）。
 - WDCM 需要两路 CAN 同时接入，因此有 `wdcm` 与 `wdcm2` 两个 target/key（`Xl2TargetKey`），
-  Config 显示两行 `WDCM Testing · CAN 1 / CAN 2`；对应两个独立 `CanLinkStore` 与两份独立 DBC。
+  Config 弹窗里合并成一个 `WDCM Testing` 框（左侧共用页面名与 `CAN FD ×2` chip，右侧上下两行 `CAN 1` / `CAN 2`
+  选通道，视觉上是整体设置）；对应两个独立 `CanLinkStore` 与两份独立 DBC。
 - localStorage 只存 CH 端口号（key `hmi.xl2-channels.v1`），默认
   `{window:3, swm:1, sws:0, cwcm:2, wdcm:0, wdcm2:1}`（Windows CH4 / CWCM CH3 / SWM CH2 / SWS CH1 /
   WDCM CAN1 CH1 + CAN2 CH2）；`sanitizeMap` 会把总线类型不符的值回退默认（老浏览器缺 `wdcm2` 时自动取默认 CH2）。
